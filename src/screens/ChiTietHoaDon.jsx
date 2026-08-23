@@ -9,22 +9,32 @@ export default function ChiTietHoaDon({ invoice, session, onExpire, onClose }) {
   const [loading, setLoading] = useState(true)
   const [fetching, setFetching] = useState(false)
   const [msg, setMsg] = useState('')
+  const [daTuLay, setDaTuLay] = useState(false)
 
   async function tai() {
     setLoading(true)
     const j = await data.one(invoice.id)
     setLoading(false)
-    if (j.ok) { setHd(j.hoadon || invoice); setHang(j.hang || []) }
+    if (j.ok) {
+      setHd(j.hoadon || invoice)
+      const hs = j.hang || []
+      setHang(hs)
+      // Chưa có dòng hàng → tự lấy từ cổng thuế ngay (khỏi chờ bấm), 1 lần/lần mở
+      if (hs.length === 0 && !daTuLay && session?.token) {
+        setDaTuLay(true)
+        layChiTiet(j.hoadon || invoice)
+      }
+    }
   }
   useEffect(() => { tai() }, [invoice.id])
 
-  const keys = () => ({
-    id: hd.id, nbmst: hd.nbmst, khhdon: hd.khhdon, khmshdon: hd.khmshdon, shdon: hd.shdon, nguon: hd.nguon,
+  const keys = (h = hd) => ({
+    id: h.id, nbmst: h.nbmst, khhdon: h.khhdon, khmshdon: h.khmshdon, shdon: h.shdon, nguon: h.nguon,
   })
 
-  async function layChiTiet() {
+  async function layChiTiet(h) {
     setFetching(true); setMsg('')
-    const r = await portal.detail(session.token, keys())
+    const r = await portal.detail(session.token, keys(h))
     setFetching(false)
     if (!r.ok && r.status === 401) return onExpire()
     if (r.ok) { setMsg(''); tai() }
@@ -86,10 +96,14 @@ export default function ChiTietHoaDon({ invoice, session, onExpire, onClose }) {
               <div className="center-pad"><Spin /></div>
             ) : hang.length === 0 ? (
               <div className="no-print" style={{ marginTop: 14 }}>
-                <div className="muted small" style={{ marginBottom: 8 }}>Chưa có dòng hàng chi tiết cho hóa đơn này.</div>
-                <button className="btn-ai" onClick={layChiTiet} disabled={fetching}>
-                  {fetching ? <><Spin /> Đang lấy…</> : 'Lấy chi tiết từ cổng thuế'}
-                </button>
+                {fetching ? (
+                  <div className="muted small"><Spin /> Đang lấy chi tiết từ cổng thuế…</div>
+                ) : (
+                  <>
+                    <div className="muted small" style={{ marginBottom: 8 }}>Hóa đơn này chưa có dòng hàng chi tiết (có thể cổng không trả chi tiết cho loại này).</div>
+                    <button className="btn-ai" onClick={() => layChiTiet()} disabled={fetching}>Thử lấy lại từ cổng thuế</button>
+                  </>
+                )}
               </div>
             ) : (
               <table>
