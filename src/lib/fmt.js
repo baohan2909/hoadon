@@ -53,3 +53,18 @@ export function splitMonths(tu, den) {
   }
   return out
 }
+
+// ── Nhãn trạng thái theo cổng thuế ──
+// tthai = Trạng thái hóa đơn
+export const TTHAI = {
+  1: 'Hóa đơn mới', 2: 'Hóa đơn thay thế', 3: 'Hóa đơn điều chỉnh',
+  4: 'Đã bị thay thế', 5: 'Đã bị điều chỉnh', 6: 'Đã bị hủy',
+}
+// ttxly = Kết quả kiểm tra của cơ quan thuế
+export const TTXLY = {
+  1: 'Cục Thuế đã nhận', 2: 'Đang kiểm tra điều kiện cấp mã', 3: 'CQT từ chối',
+  4: 'Đủ điều kiện cấp mã', 5: 'Đã cấp mã hóa đơn', 6: 'Đã nhận (không mã)',
+  7: 'Đã kiểm tra định kỳ (không mã)', 8: 'Đã nhận (máy tính tiền)',
+}
+export const nhanTthai = (v) => (v == null ? '' : (TTHAI[v] || `Mã ${v}`))
+export const nhanTtxly = (v) => (v == null ? '' : (TTXLY[v] || `Mã ${v}`))

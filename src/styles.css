@@ -182,6 +182,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
 
 /* ---------- Print: chỉ in bản thể hiện ---------- */
 @media print{
+  .print-lo{display:block !important}
   body *{visibility:hidden !important}
   #print-area,#print-area *{visibility:visible !important}
   #print-area{position:absolute;left:0;top:0;width:100%;padding:0}
@@ -244,3 +245,6 @@ table.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
 /* nhãn version cạnh tên app */
 .brand b .ver{font-family:var(--mono);font-size:10px;font-weight:600;color:var(--teal);
   background:#EEF6F5;border-radius:6px;padding:1px 5px;margin-left:4px;vertical-align:middle;letter-spacing:0}
+
+.selbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.print-lo{display:none}
