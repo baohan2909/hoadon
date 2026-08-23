@@ -71,7 +71,7 @@ export default function ChiTietHoaDon({ invoice, session, onExpire, onClose }) {
         <Chip kind="gray">{LOAI[hd.nguon] || hd.nguon}</Chip>
         <div style={{ flex: 1 }} />
         <button className="btn-mini" onClick={() => window.print()}>🖨 In / Lưu PDF</button>
-        <button className="btn-mini" onClick={taiXML}>⬇ XML gốc</button>
+        <button className="btn-mini" onClick={taiXML}>⬇ Tải hóa đơn</button>
         <button className="btn-ghost" onClick={onClose}>Đóng</button>
       </div>
 

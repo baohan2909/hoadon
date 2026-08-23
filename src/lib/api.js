@@ -73,6 +73,9 @@ export const data = {
   congnoList: (q) => callFn(FN_DATA, { action: 'congno_list', ...q }),
   doiChieu: () => callFn(FN_DATA, { action: 'doi_chieu' }),
   tkSave: (row) => callFn(FN_DATA, { action: 'tk_save', ...row }),
+  bcaoThue: (ma_ky) => callFn(FN_DATA, { action: 'bcao_thue', ma_ky }),
+  bcaoNcc: (q) => callFn(FN_DATA, { action: 'bcao_ncc', ...q }),
+  bcaoKh: (q) => callFn(FN_DATA, { action: 'bcao_kh', ...q }),
 }
 
 // ---- Trợ lý AI ----

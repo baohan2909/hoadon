@@ -8,10 +8,11 @@ import KyKeKhai from './screens/KyKeKhai.jsx'
 import RuiRo from './screens/RuiRo.jsx'
 import CongNo from './screens/CongNo.jsx'
 import DoiChieuToKhai from './screens/DoiChieuToKhai.jsx'
+import BaoCao from './screens/BaoCao.jsx'
 import TroLyAI from './screens/TroLyAI.jsx'
 import { data } from './lib/api'
 
-const APP_VERSION = 'v0.42'   // lớn +0.1 · nhỏ +0.01
+const APP_VERSION = 'v0.50'   // lớn +0.1 · nhỏ +0.01
 const SS_KEY = 'ns_hd_session'
 const expired = (exp) => exp && new Date(exp) < new Date()
 
@@ -34,6 +35,7 @@ const ICONS = {
   ky: 'M4 5h16a1 1 0 011 1v13a2 2 0 01-2 2H5a2 2 0 01-2-2V6a1 1 0 011-1zM3 9h18M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01',
   congno: 'M3 8a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2zM3 10h18M16 14h2',
   doichieu: 'M4 6h9M4 12h9M4 18h6M20 7l-3 3-1.5-1.5M20 15l-3 3-1.5-1.5',
+  baocao: 'M5 20v-5M10 20V8M15 20v-9M20 20V5M3 20h18',
   ruiro: 'M10.3 4.3l-7 12A2 2 0 005 19.3h14a2 2 0 001.7-3l-7-12a2 2 0 00-3.4 0zM12 9v4M12 16.5v.5',
   ai: 'M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6zM18.5 14l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z',
   cty: 'M4 21V6a1 1 0 011-1h8a1 1 0 011 1v15M14 21V10a1 1 0 011-1h4a1 1 0 011 1v11M3 21h18M7.5 9h.01M10.5 9h.01M7.5 13h.01M10.5 13h.01M7.5 17h.01M10.5 17h.01',
@@ -79,6 +81,7 @@ export default function App() {
         <div {...nav('ky')}><Ic d={ICONS.ky} /><span className="txt">Kỳ kê khai</span></div>
         <div {...nav('congno')}><Ic d={ICONS.congno} /><span className="txt">Công nợ &amp; Sao kê</span></div>
         <div {...nav('doichieu')}><Ic d={ICONS.doichieu} /><span className="txt">Đối chiếu tờ khai</span></div>
+        <div {...nav('baocao')}><Ic d={ICONS.baocao} /><span className="txt">Báo cáo &amp; Thống kê</span></div>
 
         <div className="side-sec">Giám sát</div>
         <div {...nav('ruiro')}>
@@ -110,6 +113,7 @@ export default function App() {
         {screen === 'ky' && <KyKeKhai />}
         {screen === 'congno' && <CongNo session={session} onExpire={onExpire} />}
         {screen === 'doichieu' && <DoiChieuToKhai />}
+        {screen === 'baocao' && <BaoCao />}
         {screen === 'ruiro' && <RuiRo session={session} onExpire={onExpire} onDoc={demCanhBao} />}
         {screen === 'ai' && <TroLyAI />}
       </main>

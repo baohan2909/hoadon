@@ -191,12 +191,17 @@ export default function KhoHoaDon({ session, onExpire }) {
       } else if (kq.ok && kq.zip_b64) {
         try {
           const inner = await JSZip.loadAsync(b64toU8(kq.zip_b64))
-          const xmls = Object.keys(inner.files).filter((n) => n.toLowerCase().endsWith('.xml'))
+          const names = Object.keys(inner.files).filter((n) => !inner.files[n].dir)
+          const xmls = names.filter((n) => n.toLowerCase().endsWith('.xml'))
           if (xmls.length) {
+            // Có XML gốc → chỉ lấy .xml (gọn, chuẩn lưu trữ)
             let k = 0
-            for (const n of xmls) { const content = await inner.files[n].async('uint8array'); zip.file(xmls.length > 1 ? `${ten}_${++k}.xml` : `${ten}.xml`, content) }
-            ok++
-          } else { zip.file(`${ten}.zip`, b64toU8(kq.zip_b64)); ok++ }
+            for (const n of xmls) { const c = await inner.files[n].async('uint8array'); zip.file(xmls.length > 1 ? `${ten}_${++k}.xml` : `${ten}.xml`, c) }
+          } else {
+            // Chỉ có bản thể hiện → đổ đủ file vào thư mục riêng của tờ (mở là đủ nền)
+            for (const n of names) { const c = await inner.files[n].async('uint8array'); zip.file(`${ten}/${n.split('/').pop()}`, c) }
+          }
+          ok++
         } catch { zip.file(`${ten}.zip`, b64toU8(kq.zip_b64)); ok++ }
       } else loi++
       await sleep(500)
@@ -240,7 +245,7 @@ export default function KhoHoaDon({ session, onExpire }) {
     <div>
       <div className="cmdbar">
         <h1>Kho hóa đơn</h1>
-        <div className="sub">Tra cứu · lọc theo trạng thái · xuất Excel · tải XML gốc · in PDF hàng loạt</div>
+        <div className="sub">Tra cứu · lọc theo trạng thái · xuất Excel · tải hóa đơn gốc · in PDF hàng loạt</div>
       </div>
 
       <div className="card">
@@ -279,7 +284,7 @@ export default function KhoHoaDon({ session, onExpire }) {
       {soChon > 0 && (
         <div className="card selbar">
           <Chip>Đã chọn <b style={{ margin: '0 4px' }}>{money(soChon)}</b> tờ</Chip>
-          <button className="btn-teal" onClick={taiXmlLo} disabled={!!loMsg}>Tải XML gốc (.zip)</button>
+          <button className="btn-teal" onClick={taiXmlLo} disabled={!!loMsg}>Tải hóa đơn (.zip)</button>
           <button className="btn-primary" onClick={inPdfLo} disabled={!!loMsg}>In PDF hàng loạt</button>
           <div style={{ flex: 1 }} />
           <button className="btn-ghost" onClick={() => setTick({})}>Bỏ chọn tất cả</button>

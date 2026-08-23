@@ -260,3 +260,19 @@ table.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
 
 .modal-bg{position:fixed;inset:0;background:rgba(10,20,35,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
 .modal{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:560px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+
+/* ── Báo cáo & Thống kê ── */
+.bc-tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.bc-tab{height:34px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink2);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
+.bc-tab:hover{border-color:var(--teal);color:var(--teal-deep)}
+.bc-tab.on{background:var(--teal-deep);border-color:var(--teal-deep);color:#fff}
+.bc-the{position:relative;overflow:hidden}
+.bc-the::after{content:"";position:absolute;right:-28px;top:-28px;width:104px;height:104px;border-radius:50%;background:rgba(63,182,168,.07)}
+.bc-nhan{font-size:10.5px;font-weight:700;letter-spacing:.8px;color:var(--ink2);text-transform:uppercase}
+.bc-so{font-family:var(--mono);font-size:30px;font-weight:700;color:var(--teal-deep);margin:6px 0 4px;line-height:1}
+.bc-dv{font-size:14px;font-weight:600;margin-left:3px;color:var(--ink2)}
+.bc-delta{display:inline-block;margin-top:6px;font-size:11.5px;font-weight:700;border-radius:8px;padding:2px 8px;background:#F1EEE6;color:var(--ink2)}
+.bc-delta.len{background:#FBE9F2;color:var(--magenta)}
+.bc-delta.xuong{background:#E9F5F2;color:var(--teal-deep)}
+.bc-bar{height:8px;background:#EAEEF0;border-radius:6px;overflow:hidden;margin-bottom:2px}
+.bc-fill{height:100%;background:var(--grad);border-radius:6px}
