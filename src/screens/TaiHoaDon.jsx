@@ -3,6 +3,8 @@ import { portal, data } from '../lib/api'
 import { LOAI, splitMonths, isoMonthStart, isoToday, dateVN, dateTimeVN, money } from '../lib/fmt'
 import { Sel, DateBox, ProgressBar, Chip, Spin } from '../lib/ui'
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
 const LOAI_OPTS = [
   { v: 'all', label: 'Tất cả 4 loại' },
   { v: 'mua_vao', label: 'Mua vào' },
@@ -59,6 +61,7 @@ export default function TaiHoaDon({ session, onExpire, goKho }) {
         if (total === null) total = r.total
         jt.tong += r.tong || 0; jt.moi += r.so_moi || 0; jt.trung += r.so_trung || 0; jt.loi += r.so_loi || 0
         state = r.state; done = r.done
+        if (r.ratelimit) { setCurLabel(`${LOAI[job.l]} · cổng chặn tốc độ, đợi rồi tải tiếp…`); await sleep(6000) }
         const sub = total ? Math.min(1, jt.tong / total) : (done ? 1 : 0.5)
         setPct(((i + sub) / jobs.length) * 100)
         setTot({ tong: run.tong + jt.tong, moi: run.moi + jt.moi, trung: run.trung + jt.trung, loi: run.loi + jt.loi })
@@ -70,6 +73,7 @@ export default function TaiHoaDon({ session, onExpire, goKho }) {
       lines.unshift(jobErr ? { ...job, ok: false, msg: jobErr, moi: jt.moi } : { ...job, ok: true, tong: jt.tong, moi: jt.moi, trung: jt.trung, loi: jt.loi })
       setLog([...lines])
       setPct(((i + 1) / jobs.length) * 100)
+      if (i < jobs.length - 1) await sleep(2000) // giãn giữa các loại để cổng khỏi chặn
 
       await data.nhatKy({ mst: session.mst, loai: job.l, tu: job.tu, den: job.den, so_moi: jt.moi, so_trung: jt.trung, so_loi: jt.loi, thong_bao: jobErr })
     }
