@@ -178,15 +178,26 @@ export default function KhoHoaDon({ session, onExpire }) {
     if (ds.length > 200) { alert('Tối đa 200 tờ mỗi lô XML — bỏ bớt rồi tải tiếp lô sau.'); return }
     const { default: JSZip } = await import('jszip')
     const zip = new JSZip()
+    const b64toU8 = (b64) => { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u }
     let ok = 0, loi = 0
     for (let i = 0; i < ds.length; i++) {
       const r = ds[i]
       setLoMsg(`Đang tải XML ${i + 1}/${ds.length}…`)
       const kq = await portal.xml(session.token, { id: r.id, nbmst: r.nbmst, khhdon: r.khhdon, khmshdon: r.khmshdon, shdon: r.shdon, nguon: r.nguon })
       if (kq.status === 401) { onExpire(); return }
+      const ten = `${r.nbmst || 'HD'}_${r.khmshdon ?? ''}${r.khhdon ?? ''}_${r.shdon}`
       if (kq.ok && kq.xml) {
-        zip.file(`${r.nbmst || 'HD'}_${r.khmshdon ?? ''}${r.khhdon ?? ''}_${r.shdon}.xml`, kq.xml)
-        ok++
+        zip.file(`${ten}.xml`, kq.xml); ok++
+      } else if (kq.ok && kq.zip_b64) {
+        try {
+          const inner = await JSZip.loadAsync(b64toU8(kq.zip_b64))
+          const xmls = Object.keys(inner.files).filter((n) => n.toLowerCase().endsWith('.xml'))
+          if (xmls.length) {
+            let k = 0
+            for (const n of xmls) { const content = await inner.files[n].async('uint8array'); zip.file(xmls.length > 1 ? `${ten}_${++k}.xml` : `${ten}.xml`, content) }
+            ok++
+          } else { zip.file(`${ten}.zip`, b64toU8(kq.zip_b64)); ok++ }
+        } catch { zip.file(`${ten}.zip`, b64toU8(kq.zip_b64)); ok++ }
       } else loi++
       await sleep(500)
     }

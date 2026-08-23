@@ -45,15 +45,20 @@ export default function ChiTietHoaDon({ invoice, session, onExpire, onClose }) {
     setMsg('Đang lấy XML…')
     const r = await portal.xml(session.token, keys())
     if (!r.ok && r.status === 401) return onExpire()
-    if (r.ok && r.xml) {
-      const blob = new Blob([r.xml], { type: 'application/xml' })
+    const tenGoc = `${hd.nbmst || 'HD'}_${hd.khmshdon || ''}${hd.khhdon || ''}_${hd.shdon || ''}`
+    const taiFile = (data, ext, mime) => {
+      const blob = new Blob([data], { type: mime })
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
-      a.download = `${hd.nbmst || 'HD'}_${hd.khhdon || ''}_${hd.shdon || ''}_${String(hd.tdlap || '').slice(0, 10).replaceAll('-', '')}.xml`
-      a.click()
-      URL.revokeObjectURL(a.href)
-      setMsg('')
-    } else setMsg('Chưa tải được XML gốc (endpoint đang thử nghiệm). ' + (r.chi_tiet ? String(r.chi_tiet).slice(0, 140) : r.loi || ''))
+      a.download = `${tenGoc}.${ext}`
+      a.click(); URL.revokeObjectURL(a.href)
+    }
+    if (r.ok && r.xml) { taiFile(r.xml, 'xml', 'application/xml'); setMsg('') }
+    else if (r.ok && r.zip_b64) {
+      const s = atob(r.zip_b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i)
+      taiFile(u, 'zip', 'application/zip'); setMsg('')
+    }
+    else setMsg('Chưa tải được XML gốc' + (r.status ? ` (mã ${r.status})` : '') + '. ' + (r.chi_tiet ? String(r.chi_tiet).slice(0, 140) : r.loi || ''))
   }
 
   const raw = hd.raw || invoice.raw || {}
