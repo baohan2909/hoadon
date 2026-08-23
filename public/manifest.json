@@ -1,9 +1,20 @@
 {
   "name": "NS INVOICE — Trung tâm Hóa đơn 360°",
   "short_name": "NS INVOICE",
+  "description": "Tải, quản lý và báo cáo hóa đơn GTGT cho Nón Sơn",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#F7F5F1",
+  "orientation": "any",
+  "background_color": "#14213A",
   "theme_color": "#14213A",
-  "icons": []
+  "icons": [
+    { "src": "./favicon-16.png", "sizes": "16x16", "type": "image/png" },
+    { "src": "./favicon-32.png", "sizes": "32x32", "type": "image/png" },
+    { "src": "./apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "./icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }
