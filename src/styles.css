@@ -248,3 +248,6 @@ table.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
 
 .selbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .print-lo{display:none}
+
+.modal-bg{position:fixed;inset:0;background:rgba(10,20,35,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:560px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3)}

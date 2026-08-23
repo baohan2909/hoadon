@@ -7,10 +7,11 @@ import BangKe from './screens/BangKe.jsx'
 import KyKeKhai from './screens/KyKeKhai.jsx'
 import RuiRo from './screens/RuiRo.jsx'
 import CongNo from './screens/CongNo.jsx'
+import DoiChieuToKhai from './screens/DoiChieuToKhai.jsx'
 import TroLyAI from './screens/TroLyAI.jsx'
 import { data } from './lib/api'
 
-const APP_VERSION = 'v0.30'   // lớn +0.1 · nhỏ +0.01
+const APP_VERSION = 'v0.40'   // lớn +0.1 · nhỏ +0.01
 const SS_KEY = 'ns_hd_session'
 const expired = (exp) => exp && new Date(exp) < new Date()
 
@@ -35,6 +36,7 @@ const ICONS = {
   congno: 'M2 7h20v10H2zM12 10a2.5 2.5 0 100 5 2.5 2.5 0 000-5',
   ai: 'M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z',
   cty: 'M3 21h18M5 21V5a2 2 0 012-2h6a2 2 0 012 2v16M9 7h2M9 11h2M9 15h2M15 9h4a2 2 0 012 2v10',
+  doichieu: 'M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11',
 }
 
 export default function App() {
@@ -76,6 +78,7 @@ export default function App() {
         <div {...nav('bangke')}><Ic d={ICONS.bangke} />Bảng kê thuế</div>
         <div {...nav('ky')}><Ic d={ICONS.ky} />Kỳ kê khai</div>
         <div {...nav('congno')}><Ic d={ICONS.congno} />Công nợ &amp; Sao kê</div>
+        <div {...nav('doichieu')}><Ic d={ICONS.doichieu} />Đối chiếu tờ khai</div>
 
         <div className="side-sec">Giám sát</div>
         <div {...nav('ruiro')}>
@@ -106,6 +109,7 @@ export default function App() {
         {screen === 'bangke' && <BangKe />}
         {screen === 'ky' && <KyKeKhai />}
         {screen === 'congno' && <CongNo session={session} onExpire={onExpire} />}
+        {screen === 'doichieu' && <DoiChieuToKhai />}
         {screen === 'ruiro' && <RuiRo session={session} onExpire={onExpire} onDoc={demCanhBao} />}
         {screen === 'ai' && <TroLyAI />}
       </main>

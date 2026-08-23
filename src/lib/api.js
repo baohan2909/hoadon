@@ -71,6 +71,8 @@ export const data = {
   khopTuDong: () => callFn(FN_DATA, { action: 'khop_tudong' }),
   khopTay: (saoke_id, hoadon_id) => callFn(FN_DATA, { action: 'khop_tay', saoke_id, hoadon_id }),
   congnoList: (q) => callFn(FN_DATA, { action: 'congno_list', ...q }),
+  doiChieu: () => callFn(FN_DATA, { action: 'doi_chieu' }),
+  tkSave: (row) => callFn(FN_DATA, { action: 'tk_save', ...row }),
 }
 
 // ---- Trợ lý AI ----
