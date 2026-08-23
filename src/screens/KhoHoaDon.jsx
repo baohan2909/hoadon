@@ -121,6 +121,20 @@ export default function KhoHoaDon({ session, onExpire }) {
   const soChon = Object.keys(tick).length
   const toggle = (r) => setTick((o) => { const n = { ...o }; if (n[r.id]) delete n[r.id]; else n[r.id] = r; return n })
   const chonTrang = () => setTick((o) => { const n = { ...o }; const du = rows.every(r => n[r.id]); for (const r of rows) { if (du) delete n[r.id]; else n[r.id] = r } return n })
+  async function chonTatCaLoc() {
+    setLoMsg('Đang chọn tất cả theo bộ lọc…')
+    const n = {}
+    let off = 0
+    for (;;) {
+      const j = await data.list({ ...f, sort_k: sort.k, sort_d: sort.d, limit: 500, offset: off })
+      if (!j.ok) break
+      for (const r of (j.rows || [])) n[r.id] = r
+      if ((j.rows || []).length < 500) break
+      off += 500
+      if (Object.keys(n).length >= 20000) break
+    }
+    setTick(n); setLoMsg('')
+  }
 
   // ── Xuất Excel toàn bộ theo bộ lọc ──
   async function xuatExcel() {
@@ -239,7 +253,10 @@ export default function KhoHoaDon({ session, onExpire }) {
             </div>
           </div>
           <div><label className="lbl">&nbsp;</label>
-            <button className="btn-gold" style={{ width: '100%' }} onClick={xuatExcel} disabled={!!loMsg}>Xuất Excel ({money(total)} tờ)</button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn-gold" style={{ flex: 1 }} onClick={xuatExcel} disabled={!!loMsg}>Excel ({money(total)})</button>
+              <button className="btn-ghost" onClick={chonTatCaLoc} disabled={!!loMsg || total === 0}>Chọn tất cả</button>
+            </div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
