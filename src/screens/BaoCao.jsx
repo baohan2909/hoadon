@@ -12,6 +12,26 @@ function kyTruoc(ma) {
   return null
 }
 const pctDelta = (nay, truoc) => (truoc ? Math.round(((nay - truoc) / Math.abs(truoc)) * 100) : null)
+const laQuyKy = (ma) => /-Q\d$/.test(ma || '')
+
+// Chuỗi thuế lũy kế: phải nộp = ra − vào − dư khấu trừ kỳ trước; âm → nộp 0, dư chuyển tiếp.
+// (Giả định toàn bộ thuế đầu vào đủ điều kiện khấu trừ.)
+function tinhChuoi(dsKy, tongKy, kyChon) {
+  const loaiQuy = laQuyKy(kyChon)
+  const kys = dsKy.filter(k => laQuyKy(k) === loaiQuy).sort()
+  const out = []
+  let du = 0
+  for (const k of kys) {
+    const t = tongKy[k] || {}
+    const ra = Number(t.ra_thue) || 0, vao = Number(t.vao_thue) || 0
+    const truocDu = du
+    const con = ra - vao - truocDu
+    const nop = Math.max(0, con)
+    du = con < 0 ? -con : 0
+    out.push({ ky: k, ra, vao, kt_truoc: truocDu, nop, du_sau: du })
+  }
+  return out
+}
 
 function TheSo({ nhan, so, mau, sub }) {
   return (
@@ -25,6 +45,37 @@ function TheSo({ nhan, so, mau, sub }) {
 const Delta = ({ v }) => v == null ? null : (
   <div className={'bc-delta ' + (v > 0 ? 'len' : v < 0 ? 'xuong' : '')}>{v > 0 ? '▲' : v < 0 ? '▼' : '•'} {Math.abs(v)}% so kỳ trước</div>
 )
+
+function BieuDoKy({ ds, kyChon }) {
+  const W = 760, H = 210, padL = 8, padB = 26, padT = 10
+  const max = Math.max(1, ...ds.map(d => Math.max(d.ra, d.vao, d.nop)))
+  const bw = (W - padL * 2) / ds.length
+  const y = (v) => padT + (H - padB - padT) * (1 - v / max)
+  const duong = ds.map((d, i) => `${i === 0 ? 'M' : 'L'}${padL + bw * i + bw / 2},${y(d.nop)}`).join(' ')
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', minWidth: 560, display: 'block' }}>
+        {ds.map((d, i) => {
+          const x = padL + bw * i
+          const cot = bw * 0.28
+          return (
+            <g key={d.ky} opacity={d.ky === kyChon ? 1 : 0.82}>
+              <rect x={x + bw * 0.14} y={y(d.ra)} width={cot} height={H - padB - y(d.ra)} rx="3" fill="var(--teal)" />
+              <rect x={x + bw * 0.14 + cot + 3} y={y(d.vao)} width={cot} height={H - padB - y(d.vao)} rx="3" fill="var(--gold)" />
+              <text x={x + bw / 2} y={H - 8} textAnchor="middle" fontSize="9.5" fill={d.ky === kyChon ? 'var(--teal-deep)' : 'var(--ink2)'} fontWeight={d.ky === kyChon ? 700 : 500}>
+                {d.ky.replace(/^\d{4}-/, '')}
+              </text>
+            </g>
+          )
+        })}
+        <path d={duong} fill="none" stroke="var(--magenta)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {ds.map((d, i) => (
+          <circle key={d.ky} cx={padL + bw * i + bw / 2} cy={y(d.nop)} r={d.ky === kyChon ? 4 : 2.6} fill="var(--magenta)" />
+        ))}
+      </svg>
+    </div>
+  )
+}
 
 export default function BaoCao() {
   const [tab, setTab] = useState('thue')
@@ -67,8 +118,11 @@ export default function BaoCao() {
 
   const nay = tongKy[ky] || {}
   const truoc = tongKy[kyTruoc(ky)] || null
-  const phaiNop = (Number(nay.ra_thue) || 0) - (Number(nay.vao_thue) || 0)
-  const phaiNopTruoc = truoc ? (Number(truoc.ra_thue) || 0) - (Number(truoc.vao_thue) || 0) : null
+  const chuoi = tinhChuoi(dsKy, tongKy, ky)
+  const dongNay = chuoi.find(c => c.ky === ky) || { ra: 0, vao: 0, kt_truoc: 0, nop: (Number(nay.ra_thue) || 0) - (Number(nay.vao_thue) || 0), du_sau: 0 }
+  const dongTruoc = chuoi.find(c => c.ky === kyTruoc(ky)) || null
+  const phaiNop = dongNay.nop
+  const phaiNopTruoc = dongTruoc ? dongTruoc.nop : null
   const ra = rows.filter(r => r.chieu === 'ra')
   const vao = rows.filter(r => r.chieu === 'vao')
 
@@ -84,7 +138,9 @@ export default function BaoCao() {
       ['Thuế GTGT đầu ra', Number(nay.ra_thue) || 0],
       ['Giá trị mua vào (chưa thuế)', Number(nay.vao_cthue) || 0],
       ['Thuế GTGT đầu vào', Number(nay.vao_thue) || 0],
-      ['THUẾ PHẢI NỘP TẠM TÍNH (ra − vào)', phaiNop],
+      ['KT kỳ trước chuyển sang', dongNay.kt_truoc],
+      ['THUẾ PHẢI NỘP TẠM TÍNH (ra − vào − KT chuyển kỳ)', phaiNop],
+      ['Dư khấu trừ chuyển kỳ sau', dongNay.du_sau],
       ['Số hóa đơn bán ra', Number(nay.so_ra) || 0],
       ['Số hóa đơn mua vào', Number(nay.so_vao) || 0],
       [],
@@ -162,7 +218,10 @@ export default function BaoCao() {
                 <TheSo nhan="THUẾ GTGT ĐẦU VÀO" so={nay.vao_thue || 0}
                   sub={<><div className="small muted">{money(nay.so_vao || 0)} hóa đơn mua vào · chưa thuế {money(nay.vao_cthue || 0)}đ</div><Delta v={truoc ? pctDelta(Number(nay.vao_thue) || 0, Number(truoc.vao_thue) || 0) : null} /></>} />
                 <TheSo nhan="PHẢI NỘP TẠM TÍNH" so={phaiNop} mau="var(--magenta)"
-                  sub={<><div className="small muted">= thuế đầu ra − thuế đầu vào (chưa gồm khấu trừ chuyển kỳ)</div><Delta v={pctDelta(phaiNop, phaiNopTruoc)} /></>} />
+                  sub={<>
+                    <div className="small muted">= ra − vào − KT kỳ trước chuyển sang ({money(dongNay.kt_truoc)}đ){dongNay.du_sau > 0 ? <> · dư chuyển kỳ sau: <b>{money(dongNay.du_sau)}đ</b></> : null}</div>
+                    <Delta v={pctDelta(phaiNop, phaiNopTruoc)} />
+                  </>} />
               </div>
 
               <div className="grid2">
@@ -192,6 +251,34 @@ export default function BaoCao() {
                     )}
                   </div>
                 ))}
+              </div>
+
+              {chuoi.length > 1 && (
+                <div className="card">
+                  <div className="card-t">Xu hướng {Math.min(chuoi.length, 12)} kỳ gần nhất — cột: thuế ra (xanh) · thuế vào (vàng) · đường: phải nộp</div>
+                  <BieuDoKy ds={chuoi.slice(-12)} kyChon={ky} />
+                </div>
+              )}
+
+              <div className="card">
+                <div className="card-t">Dòng thuế & khấu trừ chuyển kỳ <span className="small muted">(giả định toàn bộ thuế đầu vào đủ điều kiện khấu trừ)</span></div>
+                <div className="tbl-wrap">
+                  <table className="tbl">
+                    <thead><tr><th className="left">Kỳ</th><th className="money">Thuế đầu ra</th><th className="money">Thuế đầu vào</th><th className="money">KT kỳ trước chuyển sang</th><th className="money">Phải nộp</th><th className="money">Dư chuyển kỳ sau</th></tr></thead>
+                    <tbody>
+                      {chuoi.map((c) => (
+                        <tr key={c.ky} style={c.ky === ky ? { background: '#E9F5F2' } : undefined}>
+                          <td className="left"><b>{c.ky}</b>{c.ky === ky ? <Chip kind="ok">đang xem</Chip> : null}</td>
+                          <td className="money">{money(c.ra)}</td>
+                          <td className="money">{money(c.vao)}</td>
+                          <td className="money">{c.kt_truoc ? money(c.kt_truoc) : '—'}</td>
+                          <td className="money"><b style={c.nop > 0 ? { color: 'var(--magenta)' } : undefined}>{money(c.nop)}</b></td>
+                          <td className="money">{c.du_sau ? <b style={{ color: 'var(--teal-deep)' }}>{money(c.du_sau)}</b> : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </>
           )}
