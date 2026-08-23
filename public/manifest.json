@@ -1,0 +1,9 @@
+{
+  "name": "NS INVOICE — Trung tâm Hóa đơn 360°",
+  "short_name": "NS INVOICE",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F7F5F1",
+  "theme_color": "#14213A",
+  "icons": []
+}
