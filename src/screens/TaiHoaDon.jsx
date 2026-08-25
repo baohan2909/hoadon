@@ -24,6 +24,40 @@ export default function TaiHoaDon({ session, onExpire, goKho }) {
   const [log, setLog] = useState([])
   const [batches, setBatches] = useState([])
 
+  // ── Lấy chi tiết dòng hàng hàng loạt (P1) ──
+  const [demCt, setDemCt] = useState({ mua: 0, ban: 0 })
+  const [ctNguon, setCtNguon] = useState('mua')
+  const [ctRun, setCtRun] = useState(false)
+  const [ctStop, setCtStop] = useState(false)
+  const [ctPct, setCtPct] = useState(0)
+  const [ctMsg, setCtMsg] = useState('')
+
+  async function taiDem() { const j = await data.demThieu(); if (j.ok) setDemCt({ mua: j.mua, ban: j.ban }) }
+  useEffect(() => { taiDem() }, [])
+
+  async function layChiTietLo() {
+    if (ctRun) return
+    setCtRun(true); setCtStop(false); setCtPct(0); setCtMsg('Đang lấy danh sách tờ thiếu…')
+    const j = await data.thieuChiTiet(ctNguon)
+    if (!j.ok) { setCtRun(false); setCtMsg('Không đọc được danh sách'); return }
+    const ds = j.rows || []
+    if (ds.length === 0) { setCtRun(false); setCtMsg('Tất cả đã có chi tiết ✓'); return }
+    let ok = 0, loi = 0
+    for (let i = 0; i < ds.length; i++) {
+      if (ctStop) { setCtMsg(`Đã dừng ở ${i}/${ds.length}.`); break }
+      const r = ds[i]
+      setCtMsg(`Đang lấy chi tiết ${i + 1}/${ds.length} · ${r.nbmst || ''} · ${r.khhdon || ''}${r.shdon || ''}`)
+      const kq = await portal.detail(session.token, { id: r.id, nbmst: r.nbmst, khhdon: r.khhdon, khmshdon: r.khmshdon, shdon: r.shdon, nguon: r.nguon })
+      if (kq.status === 401) { onExpire(); return }
+      if (kq.ok) ok++; else loi++
+      setCtPct(((i + 1) / ds.length) * 100)
+      await sleep(kq.ratelimit ? 6000 : 500)
+    }
+    setCtRun(false)
+    setCtMsg(`Xong đợt: ${ok} tờ lấy được${loi ? ` · ${loi} lỗi (thử lại sau)` : ''}.`)
+    taiDem()
+  }
+
   async function taiBatches() {
     const j = await data.batches()
     if (j.ok) setBatches(j.rows || [])
@@ -142,6 +176,31 @@ export default function TaiHoaDon({ session, onExpire, goKho }) {
           </div>
         </div>
       )}
+
+      <div className="card">
+        <div className="card-t">Lấy chi tiết dòng hàng (nền cho Sổ mua vào)</div>
+        <div className="small muted" style={{ marginBottom: 10 }}>
+          Còn thiếu chi tiết: <Chip kind={demCt.mua ? 'warn' : 'ok'}>Mua vào {money(demCt.mua)}</Chip> <Chip kind="gray">Bán ra {money(demCt.ban)}</Chip>
+          <span> — lấy dòng hàng của từng hóa đơn về kho (chạy nền, tự nghỉ khi cổng chặn; đóng tab là dừng).</span>
+        </div>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 180 }}>
+            <label className="lbl">Phạm vi</label>
+            <Sel value={ctNguon} onChange={setCtNguon} options={[
+              { v: 'mua', label: 'Mua vào (ưu tiên)' },
+              { v: 'ban', label: 'Bán ra' },
+              { v: 'all', label: 'Tất cả' },
+            ]} />
+          </div>
+          {!ctRun ? (
+            <button className="btn-ai" onClick={layChiTietLo} disabled={ctNguon === 'mua' ? !demCt.mua : ctNguon === 'ban' ? !demCt.ban : !(demCt.mua + demCt.ban)}>Lấy chi tiết hàng loạt</button>
+          ) : (
+            <button className="btn-ghost" onClick={() => setCtStop(true)}>Dừng</button>
+          )}
+          {ctMsg && <Chip>{ctMsg}</Chip>}
+        </div>
+        {ctRun && <div style={{ marginTop: 10 }}><ProgressBar pct={ctPct} /></div>}
+      </div>
 
       <div className="card">
         <div className="card-t">Nhật ký các đợt tải gần đây</div>

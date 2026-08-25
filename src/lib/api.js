@@ -76,6 +76,8 @@ export const data = {
   bcaoThue: (ma_ky) => callFn(FN_DATA, { action: 'bcao_thue', ma_ky }),
   bcaoNcc: (q) => callFn(FN_DATA, { action: 'bcao_ncc', ...q }),
   bcaoKh: (q) => callFn(FN_DATA, { action: 'bcao_kh', ...q }),
+  demThieu: () => callFn(FN_DATA, { action: 'dem_thieu' }),
+  thieuChiTiet: (nguon) => callFn(FN_DATA, { action: 'thieu_chitiet', nguon }),
 }
 
 // ---- Trợ lý AI ----
