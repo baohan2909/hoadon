@@ -3,6 +3,7 @@ import { portal, data } from '../lib/api'
 import { money, dateVN, LOAI, TTHAI, TTXLY, nhanTtxly } from '../lib/fmt'
 import { Sel, DateBox, Chip, Spin, Drawer } from '../lib/ui'
 import ChiTietHoaDon from './ChiTietHoaDon.jsx'
+import { gopSelfContained } from '../lib/hoadon-file'
 
 const NGUON_OPTS = [
   { v: '', label: 'Tất cả nguồn' },
@@ -190,16 +191,19 @@ export default function KhoHoaDon({ session, onExpire }) {
         zip.file(`${ten}.xml`, kq.xml); ok++
       } else if (kq.ok && kq.zip_b64) {
         try {
-          const inner = await JSZip.loadAsync(b64toU8(kq.zip_b64))
+          const u8 = b64toU8(kq.zip_b64)
+          const inner = await JSZip.loadAsync(u8)
           const names = Object.keys(inner.files).filter((n) => !inner.files[n].dir)
           const xmls = names.filter((n) => n.toLowerCase().endsWith('.xml'))
           if (xmls.length) {
-            // Có XML gốc → chỉ lấy .xml (gọn, chuẩn lưu trữ)
+            // Có XML gốc → lấy .xml (chuẩn lưu trữ)
             let k = 0
             for (const n of xmls) { const c = await inner.files[n].async('uint8array'); zip.file(xmls.length > 1 ? `${ten}_${++k}.xml` : `${ten}.xml`, c) }
           } else {
-            // Chỉ có bản thể hiện → đổ đủ file vào thư mục riêng của tờ (mở là đủ nền)
-            for (const n of names) { const c = await inner.files[n].async('uint8array'); zip.file(`${ten}/${n.split('/').pop()}`, c) }
+            // Bản thể hiện → gộp thành 1 file HTML tự chứa (mở là đủ nền)
+            const sc = await gopSelfContained(u8, JSZip)
+            if (sc) zip.file(`${ten}.html`, sc.html)
+            else { for (const n of names) { const c = await inner.files[n].async('uint8array'); zip.file(`${ten}/${n.split('/').pop()}`, c) } }
           }
           ok++
         } catch { zip.file(`${ten}.zip`, b64toU8(kq.zip_b64)); ok++ }

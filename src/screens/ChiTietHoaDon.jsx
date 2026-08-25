@@ -1,3 +1,4 @@
+import { gopSelfContained } from '../lib/hoadon-file'
 import React, { useState, useEffect } from 'react'
 import { portal, data } from '../lib/api'
 import { money, moneyD, dateVN, LOAI } from '../lib/fmt'
@@ -56,7 +57,16 @@ export default function ChiTietHoaDon({ invoice, session, onExpire, onClose }) {
     if (r.ok && r.xml) { taiFile(r.xml, 'xml', 'application/xml'); setMsg('') }
     else if (r.ok && r.zip_b64) {
       const s = atob(r.zip_b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i)
-      taiFile(u, 'zip', 'application/zip'); setMsg('')
+      const { default: JSZip } = await import('jszip')
+      const inner = await JSZip.loadAsync(u)
+      const names = Object.keys(inner.files).filter((n) => !inner.files[n].dir)
+      const xml = names.find((n) => n.toLowerCase().endsWith('.xml'))
+      if (xml) { taiFile(await inner.files[xml].async('uint8array'), 'xml', 'application/xml'); setMsg('') }
+      else {
+        const sc = await gopSelfContained(u, JSZip)
+        if (sc) { taiFile(sc.html, 'html', 'text/html;charset=utf-8'); setMsg('') }
+        else { taiFile(u, 'zip', 'application/zip'); setMsg('') }
+      }
     }
     else setMsg('Chưa tải được XML gốc' + (r.status ? ` (mã ${r.status})` : '') + '. ' + (r.chi_tiet ? String(r.chi_tiet).slice(0, 140) : r.loi || ''))
   }
