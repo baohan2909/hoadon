@@ -78,6 +78,14 @@ export const data = {
   bcaoKh: (q) => callFn(FN_DATA, { action: 'bcao_kh', ...q }),
   demThieu: () => callFn(FN_DATA, { action: 'dem_thieu' }),
   thieuChiTiet: (nguon) => callFn(FN_DATA, { action: 'thieu_chitiet', nguon }),
+  // ── Sổ mua vào (v0.70) ──
+  smvList: (q) => callFn(FN_DATA, { action: 'smv_list', ...q }),
+  smvDinhKhoan: (q) => callFn(FN_DATA, { action: 'smv_dinhkhoan', ...q }),
+  smvDuyet: (ids) => callFn(FN_DATA, { action: 'smv_duyet', ids }),
+  nccDongBo: () => callFn(FN_DATA, { action: 'ncc_dongbo' }),
+  nccList: (q) => callFn(FN_DATA, { action: 'ncc_list', ...q }),
+  nccLuat: (q) => callFn(FN_DATA, { action: 'ncc_luat', ...q }),
+  nccKiem: (q) => callFn(FN_DATA, { action: 'ncc_kiem', ...q }),
 }
 
 // ---- Trợ lý AI ----

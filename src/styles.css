@@ -276,3 +276,8 @@ table.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
 .bc-delta.xuong{background:#E9F5F2;color:var(--teal-deep)}
 .bc-bar{height:8px;background:#EAEEF0;border-radius:6px;overflow:hidden;margin-bottom:2px}
 .bc-fill{height:100%;background:var(--grad);border-radius:6px}
+
+/* Sổ mua vào — drawer định khoản/NCC */
+.smv-drawer{padding:0}
+.smv-drawer .drawer-hd{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 16px 10px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.smv-drawer .smv-body{padding:4px 16px 20px}
