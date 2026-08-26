@@ -362,60 +362,75 @@ function DrawerNCC({ ncc, onClose, onSaved }) {
 }
 
 // ══════════════════ TAB 3: XUẤT BRAVO ══════════════════
-// Xây 1 sheet từ cấu hình cột: dòng1 tên kỹ thuật, dòng2 tiếng Việt, dữ liệu từ dòng 3.
-function buildSheet(XLSX, cols, dataRows) {
-  const aoa = []
-  aoa.push(cols.map(c => c.ten_ky_thuat))
-  aoa.push(cols.map(c => c.ten_viet || ''))
-  for (const r of dataRows) aoa.push(cols.map(c => r[c.nguon] ?? ''))
-  return XLSX.utils.aoa_to_sheet(aoa)
+// Chuyển thuế suất → mã loại thuế Bravo: 8→V08, 10→V10, 5→V05, 0→V00
+function maLoaiThue(tsPct) {
+  const n = Math.round(Number(tsPct) || 0)
+  return 'V' + String(n).padStart(2, '0')
+}
+function ddmmyyyy(s) {
+  const d = String(s || '').slice(0, 10)
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d)
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : d
 }
 
-// Gom hóa đơn → hàng mẹ + hàng con theo cấu hình, cho 1 loại phiếu
-function ganDuLieu(hoadon, hangTheoHd, mahangMap, loai) {
-  // loai: 'hang_hoa'→nhap_mua ; 'chi_phi'→ke_toan_khac
-  const dsHd = hoadon.filter(h => (loai === 'hang_hoa' ? h.loai_phieu === 'hang_hoa' : h.loai_phieu === 'chi_phi'))
-  const me = [], con = []
-  const yymm = (d) => { const s = String(d || '').slice(0, 7); return s.slice(2, 4) + s.slice(5, 7) }
-  const prefix = loai === 'hang_hoa' ? 'NM' : 'PK'
-  let stt = 0
+// Gom hóa đơn đã duyệt → hàng "Đầu phiếu" + "Chi tiết lưới", nối bằng DocNo (số phiếu).
+// MỌI hóa đơn mua (hàng hóa + chi phí) vào CÙNG 1 file phiếu nhập mua (theo mẫu Bravo chốt).
+function ganDuLieu(hoadon, hangTheoHd, mahangMap) {
+  const dauphieu = [], chitiet = []
   const soPhieuMap = {}
-  for (const h of dsHd) {
+  const yymm = (d) => { const s = String(d || '').slice(0, 7); return s.slice(2, 4) + s.slice(5, 7) }
+  let stt = 0
+  for (const h of hoadon) {
     stt++
-    const so_phieu = `${prefix}${yymm(h.tdlap)}-${String(stt).padStart(6, '0')}`
+    const so_phieu = `NM${yymm(h.tdlap)}-${String(stt).padStart(6, '0')}`
     soPhieuMap[h.id] = so_phieu
-    const dien_giai = loai === 'hang_hoa' ? 'Mua hàng' : 'Chi phí'
-    me.push({
-      tdlap: dateVN(h.tdlap), so_phieu, nbmst: h.nbmst, nbten: h.nbten, dia_chi: '',
-      dien_giai, currency: 'VND', stt,
+    const laHang = h.loai_phieu !== 'chi_phi'
+    const tsPct = (Number(h.tgtcthue) > 0) ? Math.round((Number(h.tgtthue) || 0) / Number(h.tgtcthue) * 100) : 0
+    dauphieu.push({
+      so_phieu, ngay_ct: ddmmyyyy(h.tdlap), nbmst: h.nbmst, nbten: h.nbten, dia_chi: h.dia_chi || '',
+      ma_gd: h.dk_ma_gd || '2101', dien_giai: laHang ? 'Mua hàng' : 'Chi phí',
+      dk_co: h.dk_co || '331', nhan_vien: '', bo_phan: '', loai_thue: maLoaiThue(tsPct),
+      dk_no: h.dk_no || (laHang ? '1561' : '6428'),
+      ngay_hd: ddmmyyyy(h.tdlap), shdon: h.shdon, mau_so: h.khmshdon || '1', seri: h.khhdon || '',
     })
     const dsHang = hangTheoHd[h.id] || []
-    if (loai === 'hang_hoa' && dsHang.length) {
+    if (laHang && dsHang.length) {
       for (const hg of dsHang) {
         const key = `${h.nbmst}||${(hg.ten || '').trim().toLowerCase()}`
         const mh = mahangMap[key]
-        const thue = hg.ts ? Math.round((Number(hg.thtien) || 0) * (parseFloat(hg.ts) || 0) / 100) : 0
-        con.push({
-          ma_bravo: mh?.ma_bravo || '', ten_hang: hg.ten, dvt: mh?.dvt || '',
-          sluong: hg.sluong, dgia: hg.dgia, thtien: hg.thtien,
-          dk_no: h.dk_no || '152', dk_co: h.dk_co || '331', dk_kho: h.dk_kho || '',
-          ts: hg.ts || '', tien_thue: thue, tk_thue_no: '1331', tk_thue_co: '331',
-          tdlap: dateVN(h.tdlap), shdon: h.shdon, khieu: `${h.khmshdon || ''}${h.khhdon || ''}`, stt,
+        chitiet.push({
+          so_phieu, ma_bravo: mh?.ma_bravo || '', ten_hang: hg.ten, dvt: mh?.dvt || (hg.dvt || ''),
+          dk_no: h.dk_no || '1561', dk_kho: h.dk_kho || '',
+          sluong: Number(hg.sluong) || 0, dgia: Number(hg.dgia) || 0, thtien: Number(hg.thtien) || 0,
         })
       }
     } else {
-      // chi phí (hoặc hàng hóa thiếu dòng): 1 dòng tổng
-      con.push({
-        dk_ma_gd: h.dk_ma_gd || (loai === 'hang_hoa' ? '2101' : '1309'),
-        dk_no: h.dk_no || (loai === 'hang_hoa' ? '152' : '6428'), dk_co: h.dk_co || '331',
-        nbmst: h.nbmst, thtien: h.tgtcthue, ten_hang: dien_giai,
-        ma_bravo: '', dvt: '', sluong: 1, dgia: h.tgtcthue,
-        ts: '', tien_thue: h.tgtthue, tk_thue_no: '1331', tk_thue_co: '331',
-        tdlap: dateVN(h.tdlap), shdon: h.shdon, khieu: `${h.khmshdon || ''}${h.khhdon || ''}`, stt,
+      // chi phí, hoặc hàng hóa thiếu dòng chi tiết → 1 dòng tổng
+      chitiet.push({
+        so_phieu, ma_bravo: '', ten_hang: laHang ? 'Hàng hóa' : 'Chi phí dịch vụ', dvt: '',
+        dk_no: h.dk_no || (laHang ? '1561' : '6428'), dk_kho: laHang ? (h.dk_kho || '') : '',
+        sluong: 1, dgia: Number(h.tgtcthue) || 0, thtien: Number(h.tgtcthue) || 0,
       })
     }
   }
-  return { me, con, soPhieuMap, dsHd }
+  return { dauphieu, chitiet, soPhieuMap }
+}
+
+// Dựng 1 sheet ExcelJS từ cấu hình cột: dòng1 tên kỹ thuật (đậm), dòng2 VN, dữ liệu từ dòng 3.
+function dungSheet(ws, cols, rows) {
+  ws.addRow(cols.map(c => c.ten_ky_thuat))
+  ws.addRow(cols.map(c => c.ten_viet || ''))
+  for (const r of rows) ws.addRow(cols.map(c => { const v = r[c.nguon]; return v === undefined || v === null ? '' : v }))
+  // style: dòng 1 đậm nền navy chữ trắng, dòng 2 xám nhạt nghiêng
+  const h1 = ws.getRow(1), h2 = ws.getRow(2)
+  h1.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 }
+  h1.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF14213A' } }; c.alignment = { horizontal: 'center', vertical: 'middle' } })
+  h1.height = 20
+  h2.font = { italic: true, color: { argb: 'FF6B7280' }, size: 9 }
+  h2.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF6F4' } }; c.alignment = { horizontal: 'center' } })
+  // độ rộng cột theo nội dung
+  cols.forEach((c, i) => { ws.getColumn(i + 1).width = Math.max((c.ten_viet || '').length + 2, (c.ten_ky_thuat || '').length + 2, 11) })
+  ws.views = [{ state: 'frozen', ySplit: 2 }]
 }
 
 function TabXuat() {
@@ -438,40 +453,28 @@ function TabXuat() {
     const { hoadon = [], hang = [], mahang = [], cauhinh = [] } = r
     if (!hoadon.length) { setLoi('Không có hóa đơn nào ĐÃ DUYỆT & chưa xuất. Vào tab Sổ để phân loại + duyệt trước.'); setLoading(false); return }
 
-    const { default: XLSX } = await import('xlsx')
-    // gom dòng hàng theo hóa đơn
     const hangTheoHd = {}
     for (const h of hang) (hangTheoHd[h.hoadon_id] ||= []).push(h)
     const mahangMap = {}
     for (const m of mahang) mahangMap[`${m.nbmst}||${(m.ten_hang || '').trim().toLowerCase()}`] = m
-    // cấu hình cột theo loại/bảng
-    const cot = (loai, bang) => cauhinh.filter(c => c.loai === loai && c.bang === bang).sort((a, b) => a.thu_tu - b.thu_tu)
+    const cot = (bang) => cauhinh.filter(c => c.loai === 'nhap_mua' && c.bang === bang).sort((a, b) => a.thu_tu - b.thu_tu)
 
-    const np = ganDuLieu(hoadon, hangTheoHd, mahangMap, 'hang_hoa')
-    const kk = ganDuLieu(hoadon, hangTheoHd, mahangMap, 'chi_phi')
+    const { dauphieu, chitiet, soPhieuMap } = ganDuLieu(hoadon, hangTheoHd, mahangMap)
 
-    const files = []
-    if (np.dsHd.length) {
-      const wb = XLSX.utils.book_new()
-      XLSX.utils.book_append_sheet(wb, buildSheet(XLSX, cot('nhap_mua', 'me'), np.me), 'Bảng mẹ')
-      XLSX.utils.book_append_sheet(wb, buildSheet(XLSX, cot('nhap_mua', 'con'), np.con), 'Bảng con')
-      XLSX.writeFile(wb, `BRAVO-1-PhieuNhapMua-${ky || 'all'}.xlsx`)
-      files.push('phiếu nhập mua')
-    }
-    if (kk.dsHd.length) {
-      const wb = XLSX.utils.book_new()
-      XLSX.utils.book_append_sheet(wb, buildSheet(XLSX, cot('ke_toan_khac', 'me'), kk.me), 'Bảng mẹ')
-      XLSX.utils.book_append_sheet(wb, buildSheet(XLSX, cot('ke_toan_khac', 'con'), kk.con), 'Bảng con')
-      XLSX.writeFile(wb, `BRAVO-2-KeToanKhac-${ky || 'all'}.xlsx`)
-      files.push('phiếu kế toán khác')
-    }
+    const ExcelJS = (await import('exceljs')).default
+    const wb = new ExcelJS.Workbook()
+    dungSheet(wb.addWorksheet('Đầu phiếu'), cot('me'), dauphieu)
+    dungSheet(wb.addWorksheet('Chi tiết lưới'), cot('con'), chitiet)
+    const buf = await wb.xlsx.writeBuffer()
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob); a.download = `BRAVO-PhieuNhapMua-${ky || 'all'}.xlsx`; a.click()
+    URL.revokeObjectURL(a.href)
 
-    // ghi nhận đã xuất
-    const soPhieuMap = { ...np.soPhieuMap, ...kk.soPhieuMap }
     const tongTien = hoadon.reduce((s, h) => s + (Number(h.tgtcthue) || 0), 0)
     const tongThue = hoadon.reduce((s, h) => s + (Number(h.tgtthue) || 0), 0)
-    await data.xuatGhi({ ky, loai: 'ca_hai', so_phieu_map: soPhieuMap, tong_tien: tongTien, tong_thue: tongThue })
-    setMsg(`Đã xuất ${files.join(' + ')} · ${hoadon.length} tờ. File đã tải về máy. Kéo vào Bravo để Import.`)
+    await data.xuatGhi({ ky, loai: 'nhap_mua', so_phieu_map: soPhieuMap, tong_tien: tongTien, tong_thue: tongThue })
+    setMsg(`Đã xuất ${hoadon.length} phiếu (${dauphieu.length} đầu phiếu · ${chitiet.length} dòng chi tiết). File đã tải về — kéo vào Bravo để Import.`)
     setLoading(false); taiBatch()
   }
 
@@ -488,10 +491,10 @@ function TabXuat() {
             <input className="inp" value={ky} onChange={e => setKy(e.target.value)} placeholder="vd 2026-08" /></div>
           <div style={{ gridColumn: 'span 2' }}><label className="lbl">&nbsp;</label>
             <button className="btn-ai" style={{ width: '100%' }} onClick={xuat} disabled={loading}>
-              {loading ? <Spin /> : 'Sinh file nạp Bravo (2 file)'}</button></div>
+              {loading ? <Spin /> : 'Sinh file nạp Bravo'}</button></div>
         </div>
         <div className="hint" style={{ marginTop: 8 }}>
-          Chỉ xuất tờ đã <b>phân loại + duyệt</b> (tab Sổ). Sinh 2 file: <b>BRAVO-1</b> (hàng hóa → phiếu nhập mua) và <b>BRAVO-2</b> (chi phí → phiếu kế toán khác). Tờ đã xuất được đánh dấu, không xuất trùng.
+          Chỉ xuất tờ đã <b>phân loại + duyệt</b> (tab Sổ). Sinh <b>1 file</b> đúng mẫu Bravo (2 sheet <b>Đầu phiếu</b> + <b>Chi tiết lưới</b>, nối bằng số chứng từ). Tờ đã xuất được đánh dấu, không xuất trùng.
         </div>
         {msg && <div className="hint" style={{ marginTop: 8, color: 'var(--green)' }}>{msg}</div>}
         {loi && <div className="hint" style={{ marginTop: 8, color: 'var(--magenta)' }}>{loi}</div>}
