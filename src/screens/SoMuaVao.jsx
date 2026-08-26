@@ -375,7 +375,7 @@ function ddmmyyyy(s) {
 
 // Gom hóa đơn đã duyệt → hàng "Đầu phiếu" + "Chi tiết lưới", nối bằng DocNo (số phiếu).
 // MỌI hóa đơn mua (hàng hóa + chi phí) vào CÙNG 1 file phiếu nhập mua (theo mẫu Bravo chốt).
-function ganDuLieu(hoadon, hangTheoHd, mahangMap) {
+function ganDuLieu(hoadon, hangTheoHd) {
   const dauphieu = [], chitiet = []
   const soPhieuMap = {}
   const yymm = (d) => { const s = String(d || '').slice(0, 7); return s.slice(2, 4) + s.slice(5, 7) }
@@ -393,19 +393,19 @@ function ganDuLieu(hoadon, hangTheoHd, mahangMap) {
       : (laHang ? 'Mua hàng' : 'Chi phí dịch vụ')
     const dien_giai = `${tenGhep} - ${h.shdon || ''}`.trim()
     dauphieu.push({
-      so_phieu, ngay_ct: ddmmyyyy(h.tdlap), nbmst: h.nbmst, nbten: h.nbten, dia_chi: h.dia_chi || '',
+      so_phieu, ngay_ct: ddmmyyyy(h.tdlap), nbmst: h.nbmst, nbten: h.nbten,
+      ma_doituong: h.ma_doituong || '', dia_chi: h.dia_chi || '',
       ma_gd: h.dk_ma_gd || '2101', dien_giai,
       dk_co: h.dk_co || '331', nhan_vien: '', bo_phan: '', loai_thue: maLoaiThue(tsPct),
-      dk_no: h.dk_no || (laHang ? '1561' : '6428'),
+      // TK Nợ đầu phiếu = TK vật tư của dòng đầu (mỗi dòng chi tiết vẫn giữ TK riêng)
+      dk_no: (laHang && dsHang[0]?.vt_tk) || h.dk_no || (laHang ? '1561' : '6428'),
       ngay_hd: ddmmyyyy(h.tdlap), shdon: h.shdon, mau_so: h.khmshdon || '1', seri: h.khhdon || '',
     })
     if (laHang && dsHang.length) {
       for (const hg of dsHang) {
-        const key = `${h.nbmst}||${(hg.ten || '').trim().toLowerCase()}`
-        const mh = mahangMap[key]
         chitiet.push({
-          so_phieu, ma_bravo: mh?.ma_bravo || '', ten_hang: hg.ten, dvt: mh?.dvt || (hg.dvt || ''),
-          dk_no: h.dk_no || '1561', dk_kho: h.dk_kho || '',
+          so_phieu, ma_bravo: hg.vt_ma || '', ten_hang: hg.ten, dvt: hg.vt_dvt || hg.dvt || '',
+          dk_no: hg.vt_tk || h.dk_no || '1561', dk_kho: hg.vt_kho || h.dk_kho || '',
           sluong: Number(hg.sluong) || 0, dgia: Number(hg.dgia) || 0, thtien: Number(hg.thtien) || 0,
         })
       }
@@ -444,6 +444,7 @@ function TabXuat() {
   const [batches, setBatches] = useState([])
   const [msg, setMsg] = useState('')
   const [loi, setLoi] = useState('')
+  const [kiem, setKiem] = useState(null)   // kết quả kiểm lỗi
 
   async function taiBatch() {
     const r = await data.xuatBatchList()
@@ -451,20 +452,27 @@ function TabXuat() {
   }
   useEffect(() => { taiBatch() }, [])
 
+  async function kiemTra() {
+    setLoading(true); setMsg(''); setLoi(''); setKiem(null)
+    const r = await data.xuatKiem(ky)
+    setLoading(false)
+    if (!r || r.ok === false) { setLoi(r?.loi || 'Kiểm tra lỗi.'); return }
+    setKiem(r)
+  }
+
+  const conLoi = kiem && ((kiem.ncc_thieu?.length || 0) + (kiem.vt_thieu?.length || 0)) > 0
+
   async function xuat() {
     setLoading(true); setMsg('Đang lấy dữ liệu…'); setLoi('')
     const r = await data.xuatData(ky)
     if (!r || r.ok === false) { setLoi(r?.loi || 'Lấy dữ liệu lỗi.'); setLoading(false); return }
-    const { hoadon = [], hang = [], mahang = [], cauhinh = [] } = r
+    const { hoadon = [], hang = [], cauhinh = [] } = r
     if (!hoadon.length) { setLoi('Không có hóa đơn nào ĐÃ DUYỆT & chưa xuất. Vào tab Sổ để phân loại + duyệt trước.'); setLoading(false); return }
 
     const hangTheoHd = {}
     for (const h of hang) (hangTheoHd[h.hoadon_id] ||= []).push(h)
-    const mahangMap = {}
-    for (const m of mahang) mahangMap[`${m.nbmst}||${(m.ten_hang || '').trim().toLowerCase()}`] = m
     const cot = (bang) => cauhinh.filter(c => c.loai === 'nhap_mua' && c.bang === bang).sort((a, b) => a.thu_tu - b.thu_tu)
-
-    const { dauphieu, chitiet, soPhieuMap } = ganDuLieu(hoadon, hangTheoHd, mahangMap)
+    const { dauphieu, chitiet, soPhieuMap } = ganDuLieu(hoadon, hangTheoHd)
 
     const ExcelJS = (await import('exceljs')).default
     const wb = new ExcelJS.Workbook()
@@ -480,7 +488,7 @@ function TabXuat() {
     const tongThue = hoadon.reduce((s, h) => s + (Number(h.tgtthue) || 0), 0)
     await data.xuatGhi({ ky, loai: 'nhap_mua', so_phieu_map: soPhieuMap, tong_tien: tongTien, tong_thue: tongThue })
     setMsg(`Đã xuất ${hoadon.length} phiếu (${dauphieu.length} đầu phiếu · ${chitiet.length} dòng chi tiết). File đã tải về — kéo vào Bravo để Import.`)
-    setLoading(false); taiBatch()
+    setKiem(null); setLoading(false); taiBatch()
   }
 
   async function huy(id) {
@@ -494,16 +502,41 @@ function TabXuat() {
         <div className="grid4">
           <div><label className="lbl">Kỳ (trống = tất cả tờ đã duyệt)</label>
             <input className="inp" value={ky} onChange={e => setKy(e.target.value)} placeholder="vd 2026-08" /></div>
-          <div style={{ gridColumn: 'span 2' }}><label className="lbl">&nbsp;</label>
-            <button className="btn-ai" style={{ width: '100%' }} onClick={xuat} disabled={loading}>
-              {loading ? <Spin /> : 'Sinh file nạp Bravo'}</button></div>
+          <div><label className="lbl">&nbsp;</label>
+            <button className="btn-teal" style={{ width: '100%' }} onClick={kiemTra} disabled={loading}>
+              {loading ? <Spin /> : 'Kiểm tra trước khi xuất'}</button></div>
+          <div><label className="lbl">&nbsp;</label>
+            <button className="btn-ai" style={{ width: '100%' }} onClick={xuat} disabled={loading || conLoi}
+              title={conLoi ? 'Còn mã thiếu — bổ sung trước khi xuất' : ''}>
+              {loading ? <Spin /> : conLoi ? 'Còn lỗi, chưa xuất được' : 'Sinh file nạp Bravo'}</button></div>
         </div>
         <div className="hint" style={{ marginTop: 8 }}>
-          Chỉ xuất tờ đã <b>phân loại + duyệt</b> (tab Sổ). Sinh <b>1 file</b> đúng mẫu Bravo (2 sheet <b>Đầu phiếu</b> + <b>Chi tiết lưới</b>, nối bằng số chứng từ). Tờ đã xuất được đánh dấu, không xuất trùng.
+          Bấm <b>Kiểm tra trước</b> để app dò danh mục, chỉ ra mã còn thiếu. Hết lỗi mới cho xuất. Sinh <b>1 file</b> đúng mẫu Bravo (2 sheet Đầu phiếu + Chi tiết lưới).
         </div>
         {msg && <div className="hint" style={{ marginTop: 8, color: 'var(--green)' }}>{msg}</div>}
         {loi && <div className="hint" style={{ marginTop: 8, color: 'var(--magenta)' }}>{loi}</div>}
       </div>
+
+      {kiem && (
+        <div className="card">
+          <div className="card-t">
+            Kết quả kiểm · {kiem.tong_to} tờ ·
+            {conLoi
+              ? <span style={{ color: 'var(--magenta)', fontWeight: 700 }}> {(kiem.ncc_thieu?.length || 0) + (kiem.vt_thieu?.length || 0)} mã còn thiếu</span>
+              : <span style={{ color: 'var(--green)', fontWeight: 700 }}> đủ mã, sẵn sàng xuất ✓</span>}
+          </div>
+          {kiem.ncc_thieu?.length > 0 && (
+            <MapThieu tieu_de={`${kiem.ncc_thieu.length} NCC chưa có mã đối tượng`}
+              items={kiem.ncc_thieu.map(x => ({ khoa: x.mst || x.ten, nhan: `${x.ten} (MST ${x.mst || '—'})` }))}
+              onLuu={async (khoa, ma) => { await data.mapDoiTuong(khoa, ma) }} onXong={kiemTra} />
+          )}
+          {kiem.vt_thieu?.length > 0 && (
+            <MapThieu tieu_de={`${kiem.vt_thieu.length} vật tư chưa có trong danh mục`}
+              items={kiem.vt_thieu.map(x => ({ khoa: x.ten, nhan: x.ten, la_vt: true }))}
+              onLuu={async (khoa, ma) => { await data.mapVatTu(khoa.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().trim(), ma) }} onXong={kiemTra} />
+          )}
+        </div>
+      )}
 
       <div className="card">
         <div className="card-t">Nhật ký xuất</div>
@@ -533,6 +566,113 @@ function TabXuat() {
   )
 }
 
+// Bảng map thủ công cho danh sách thiếu mã (NCC hoặc vật tư)
+function MapThieu({ tieu_de, items, onLuu, onXong }) {
+  const [vals, setVals] = useState({})
+  const [dangLuu, setDangLuu] = useState(false)
+  async function luuHet() {
+    setDangLuu(true)
+    for (const it of items) { const ma = (vals[it.khoa] || '').trim(); if (ma) await onLuu(it.khoa, ma) }
+    setDangLuu(false); onXong()
+  }
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--magenta)', marginBottom: 6 }}>{tieu_de}</div>
+      <div className="tbl-wrap">
+        <table className="tbl">
+          <thead><tr><th className="left">Tên (chưa có mã)</th><th>Điền mã Bravo</th></tr></thead>
+          <tbody>
+            {items.map(it => (
+              <tr key={it.khoa}>
+                <td className="left">{it.nhan}</td>
+                <td><input className="inp" style={{ height: 30 }} placeholder="mã Bravo…"
+                  value={vals[it.khoa] || ''} onChange={e => setVals({ ...vals, [it.khoa]: e.target.value })} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <button className="btn-teal btn-mini" style={{ marginTop: 8 }} onClick={luuHet} disabled={dangLuu}>
+        {dangLuu ? <Spin /> : 'Lưu mã đã điền + kiểm lại'}</button>
+    </div>
+  )
+}
+
+
+// ══════════════════ TAB 4: DANH MỤC (nạp từ file Bravo) ══════════════════
+function khongDau(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/\s+/g, ' ').trim().toLowerCase()
+}
+function TabDanhMuc() {
+  const [dem, setDem] = useState(null)
+  const [msg, setMsg] = useState('')
+  const [dangNap, setDangNap] = useState('')
+
+  async function taiDem() { const r = await data.dmDem(); if (r?.ok) setDem(r) }
+  useEffect(() => { taiDem() }, [])
+
+  async function napFile(file, bang) {
+    setDangNap(bang); setMsg(`Đang đọc ${file.name}…`)
+    try {
+      const XLSX = await import('xlsx')
+      const buf = await file.arrayBuffer()
+      const wb = XLSX.read(buf, { type: 'array' })
+      const wantVt = bang === 'vattu'
+      let sheetName = wb.SheetNames.find(n => wantVt ? /vat\s*tu/i.test(khongDau(n)) : /doi\s*tuong/i.test(khongDau(n))) || wb.SheetNames[0]
+      const ws = wb.Sheets[sheetName]
+      const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null })
+      const header = (aoa[1] || []).map(x => String(x ?? '').trim())
+      const rows = []
+      for (let i = 2; i < aoa.length; i++) {
+        const r = aoa[i]; if (!r) continue
+        const raw = {}; header.forEach((h, j) => { if (h) raw[h] = r[j] ?? null })
+        if (bang === 'vattu') {
+          const ma = r[2]; if (!ma) continue
+          rows.push({ ma: String(ma).trim(), ten: r[0] ?? null, ten_kd: khongDau(r[0]), dvt: r[4] ?? null, tk: r[12] != null ? String(r[12]) : null, kho: r[14] ?? null, raw })
+        } else {
+          const ma = r[0]; if (!ma) continue
+          rows.push({ ma: String(ma).trim(), ten: r[1] ?? null, ten_kd: khongDau(r[1]), mst: r[4] != null ? String(r[4]).trim() : null, dia_chi: r[3] ?? null, raw })
+        }
+      }
+      if (!rows.length) { setMsg('Không đọc được dòng dữ liệu (header phải ở dòng 2).'); setDangNap(''); return }
+      setMsg(`Đang nạp ${rows.length} dòng…`)
+      const rr = await data.dmNap(bang, rows)
+      setMsg(rr?.ok ? `Đã nạp ${rr.so} ${bang === 'vattu' ? 'vật tư' : 'đối tượng'}.` : (rr?.loi || 'Nạp lỗi.'))
+      taiDem()
+    } catch (e) { setMsg('Lỗi đọc file: ' + String(e).slice(0, 120)) }
+    setDangNap('')
+  }
+
+  return (
+    <div>
+      <div className="card">
+        <div className="card-t">Nạp danh mục Bravo</div>
+        <div className="hint" style={{ marginBottom: 12 }}>
+          Chọn đúng 2 file Bravo. App tự đọc (header ở dòng 2), chuẩn hóa không dấu để dò. Nạp lại lần sau cập nhật theo mã, không trùng.
+        </div>
+        <div className="grid4">
+          <div style={{ gridColumn: 'span 2' }}>
+            <label className="lbl">Danh mục VẬT TƯ</label>
+            <label className="btn-teal" style={{ display: 'block', textAlign: 'center', cursor: 'pointer' }}>
+              {dangNap === 'vattu' ? <Spin /> : 'Chọn file Danh mục vật tư'}
+              <input type="file" accept=".xlsx,.xls" hidden onChange={e => e.target.files[0] && napFile(e.target.files[0], 'vattu')} />
+            </label>
+            <div className="hint" style={{ marginTop: 4 }}>Đã có: <b>{dem?.vattu ?? '…'}</b> vật tư</div>
+          </div>
+          <div style={{ gridColumn: 'span 2' }}>
+            <label className="lbl">Danh mục ĐỐI TƯỢNG (NCC)</label>
+            <label className="btn-gold" style={{ display: 'block', textAlign: 'center', cursor: 'pointer' }}>
+              {dangNap === 'doituong' ? <Spin /> : 'Chọn file Danh mục đối tượng'}
+              <input type="file" accept=".xlsx,.xls" hidden onChange={e => e.target.files[0] && napFile(e.target.files[0], 'doituong')} />
+            </label>
+            <div className="hint" style={{ marginTop: 4 }}>Đã có: <b>{dem?.doituong ?? '…'}</b> đối tượng</div>
+          </div>
+        </div>
+        {msg && <div className="hint" style={{ marginTop: 10, color: 'var(--teal-deep)' }}>{msg}</div>}
+      </div>
+    </div>
+  )
+}
 
 export default function SoMuaVao() {
   const [tab, setTab] = useState('so')
@@ -546,10 +686,12 @@ export default function SoMuaVao() {
         <div className={'tab' + (tab === 'so' ? ' on' : '')} onClick={() => setTab('so')}>Sổ &amp; phân loại</div>
         <div className={'tab' + (tab === 'ncc' ? ' on' : '')} onClick={() => setTab('ncc')}>Danh mục NCC</div>
         <div className={'tab' + (tab === 'xuat' ? ' on' : '')} onClick={() => setTab('xuat')}>Xuất Bravo</div>
+        <div className={'tab' + (tab === 'danhmuc' ? ' on' : '')} onClick={() => setTab('danhmuc')}>Danh mục</div>
       </div>
       {tab === 'so' && <TabSo />}
       {tab === 'ncc' && <TabNCC />}
       {tab === 'xuat' && <TabXuat />}
+      {tab === 'danhmuc' && <TabDanhMuc />}
     </div>
   )
 }

@@ -93,6 +93,12 @@ export const data = {
   xuatGhi: (q) => callFn(FN_DATA, { action: 'xuat_ghi', ...q }),
   xuatBatchList: () => callFn(FN_DATA, { action: 'xuat_batch_list' }),
   xuatBatchHuy: (id) => callFn(FN_DATA, { action: 'xuat_batch_huy', id }),
+  // ── Danh mục + map (v0.74) ──
+  dmNap: (bang, rows) => callFn(FN_DATA, { action: 'dm_nap', bang, rows }),
+  dmDem: () => callFn(FN_DATA, { action: 'dm_dem' }),
+  xuatKiem: (ky) => callFn(FN_DATA, { action: 'xuat_kiem', ky }),
+  mapDoiTuong: (khoa, ma) => callFn(FN_DATA, { action: 'map_doituong', khoa, ma }),
+  mapVatTu: (ten_kd, ma) => callFn(FN_DATA, { action: 'map_vattu', ten_kd, ma }),
 }
 
 // ---- Trợ lý AI ----
