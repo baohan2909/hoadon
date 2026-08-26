@@ -86,6 +86,13 @@ export const data = {
   nccList: (q) => callFn(FN_DATA, { action: 'ncc_list', ...q }),
   nccLuat: (q) => callFn(FN_DATA, { action: 'ncc_luat', ...q }),
   nccKiem: (q) => callFn(FN_DATA, { action: 'ncc_kiem', ...q }),
+  // ── Xuất Bravo (v0.71) ──
+  cauhinhList: () => callFn(FN_DATA, { action: 'cauhinh_list' }),
+  cauhinhSave: (rows) => callFn(FN_DATA, { action: 'cauhinh_save', rows }),
+  xuatData: (ky) => callFn(FN_DATA, { action: 'xuat_data', ky }),
+  xuatGhi: (q) => callFn(FN_DATA, { action: 'xuat_ghi', ...q }),
+  xuatBatchList: () => callFn(FN_DATA, { action: 'xuat_batch_list' }),
+  xuatBatchHuy: (id) => callFn(FN_DATA, { action: 'xuat_batch_huy', id }),
 }
 
 // ---- Trợ lý AI ----

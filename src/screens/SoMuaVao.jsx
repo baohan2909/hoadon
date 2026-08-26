@@ -36,7 +36,7 @@ function kyNay() {
 
 // ══════════════════ TAB 1: SỔ & PHÂN LOẠI ══════════════════
 function TabSo() {
-  const [ky, setKy] = useState(kyNay())
+  const [ky, setKy] = useState('')
   const [q, setQ] = useState('')
   const [locDuyet, setLocDuyet] = useState('')
   const [rows, setRows] = useState([])
@@ -44,11 +44,16 @@ function TabSo() {
   const [chon, setChon] = useState(new Set())
   const [sua, setSua] = useState(null)   // dòng đang mở sửa định khoản
   const [msg, setMsg] = useState('')
+  const [loi, setLoi] = useState('')
 
   async function tai() {
-    setLoading(true); setChon(new Set())
+    setLoading(true); setChon(new Set()); setLoi('')
     const r = await data.smvList({ ky, q, tt_duyet: locDuyet, limit: 300 })
-    setRows(r?.rows || []); setLoading(false)
+    if (!r || r.ok === false) { setLoi(r?.loi || 'Không đọc được dữ liệu. Kiểm tra đã chạy SQL 0.70 + dán hd-data v0.70 chưa.'); setRows([]); setLoading(false); return }
+    setRows(r.rows || [])
+    if ((r.rows || []).length === 0 && r.tong_mua != null)
+      setLoi(r.tong_mua === 0 ? 'Kho chưa có hóa đơn mua vào nào. Vào Tải hóa đơn kéo hóa đơn về trước.' : `Bộ lọc không khớp tờ nào (kho có ${r.tong_mua} hóa đơn mua). Thử xóa ô Kỳ để xem tất cả.`)
+    setLoading(false)
   }
   useEffect(() => { tai() }, [])
 
@@ -78,8 +83,8 @@ function TabSo() {
     <div>
       <div className="card">
         <div className="grid4">
-          <div><label className="lbl">Kỳ</label>
-            <input className="inp" value={ky} onChange={e => setKy(e.target.value)} placeholder="2026-08" /></div>
+          <div><label className="lbl">Kỳ (trống = tất cả)</label>
+            <input className="inp" value={ky} onChange={e => setKy(e.target.value)} placeholder="vd 2026-08 · để trống xem tất cả" /></div>
           <div><label className="lbl">Tìm NCC / số HĐ</label>
             <input className="inp" value={q} onChange={e => setQ(e.target.value)} placeholder="tên NCC, số HĐ, MST…" /></div>
           <div><label className="lbl">Trạng thái</label>
@@ -140,7 +145,11 @@ function TabSo() {
           </table>
         </div>
       )}
-      {!loading && rows.length === 0 && <div className="hint">Kỳ này chưa có hóa đơn mua vào. Đổi kỳ hoặc tải hóa đơn trước.</div>}
+      {!loading && rows.length === 0 && (
+        <div className="hint" style={{ color: loi ? 'var(--magenta)' : undefined }}>
+          {loi || 'Kỳ này chưa có hóa đơn mua vào. Đổi kỳ hoặc tải hóa đơn trước.'}
+        </div>
+      )}
 
       {sua && <DrawerDinhKhoan row={sua} onClose={() => setSua(null)} onSaved={() => { setSua(null); tai() }} />}
     </div>
@@ -223,15 +232,17 @@ function TabNCC() {
   async function tai() {
     setLoading(true)
     const r = await data.nccList({ q, limit: 500 })
-    setRows(r?.rows || []); setLoading(false)
+    if (!r || r.ok === false) { setMsg(r?.loi || 'Đọc NCC lỗi — đã chạy SQL 0.70 + dán hd-data v0.70 chưa?'); setRows([]); setLoading(false); return }
+    setRows(r.rows || []); setLoading(false)
   }
   useEffect(() => { tai() }, [])
 
   async function dongBo() {
     setMsg('Đang đồng bộ NCC từ kho hóa đơn…')
     const r = await data.nccDongBo()
-    setMsg(`Đã đồng bộ. ${r?.so ?? 0} NCC.`); tai()
-    setTimeout(() => setMsg(''), 2500)
+    if (!r || r.ok === false) { setMsg(r?.loi || 'Đồng bộ lỗi. Kiểm tra đã chạy SQL 0.70 + dán hd-data v0.70.'); return }
+    setMsg(`Đã đồng bộ. ${r.so ?? 0} NCC.`); tai()
+    setTimeout(() => setMsg(''), 3000)
   }
 
   return (
@@ -350,7 +361,171 @@ function DrawerNCC({ ncc, onClose, onSaved }) {
   )
 }
 
-// ══════════════════ VỎ MÀN ══════════════════
+// ══════════════════ TAB 3: XUẤT BRAVO ══════════════════
+// Xây 1 sheet từ cấu hình cột: dòng1 tên kỹ thuật, dòng2 tiếng Việt, dữ liệu từ dòng 3.
+function buildSheet(XLSX, cols, dataRows) {
+  const aoa = []
+  aoa.push(cols.map(c => c.ten_ky_thuat))
+  aoa.push(cols.map(c => c.ten_viet || ''))
+  for (const r of dataRows) aoa.push(cols.map(c => r[c.nguon] ?? ''))
+  return XLSX.utils.aoa_to_sheet(aoa)
+}
+
+// Gom hóa đơn → hàng mẹ + hàng con theo cấu hình, cho 1 loại phiếu
+function ganDuLieu(hoadon, hangTheoHd, mahangMap, loai) {
+  // loai: 'hang_hoa'→nhap_mua ; 'chi_phi'→ke_toan_khac
+  const dsHd = hoadon.filter(h => (loai === 'hang_hoa' ? h.loai_phieu === 'hang_hoa' : h.loai_phieu === 'chi_phi'))
+  const me = [], con = []
+  const yymm = (d) => { const s = String(d || '').slice(0, 7); return s.slice(2, 4) + s.slice(5, 7) }
+  const prefix = loai === 'hang_hoa' ? 'NM' : 'PK'
+  let stt = 0
+  const soPhieuMap = {}
+  for (const h of dsHd) {
+    stt++
+    const so_phieu = `${prefix}${yymm(h.tdlap)}-${String(stt).padStart(6, '0')}`
+    soPhieuMap[h.id] = so_phieu
+    const dien_giai = loai === 'hang_hoa' ? 'Mua hàng' : 'Chi phí'
+    me.push({
+      tdlap: dateVN(h.tdlap), so_phieu, nbmst: h.nbmst, nbten: h.nbten, dia_chi: '',
+      dien_giai, currency: 'VND', stt,
+    })
+    const dsHang = hangTheoHd[h.id] || []
+    if (loai === 'hang_hoa' && dsHang.length) {
+      for (const hg of dsHang) {
+        const key = `${h.nbmst}||${(hg.ten || '').trim().toLowerCase()}`
+        const mh = mahangMap[key]
+        const thue = hg.ts ? Math.round((Number(hg.thtien) || 0) * (parseFloat(hg.ts) || 0) / 100) : 0
+        con.push({
+          ma_bravo: mh?.ma_bravo || '', ten_hang: hg.ten, dvt: mh?.dvt || '',
+          sluong: hg.sluong, dgia: hg.dgia, thtien: hg.thtien,
+          dk_no: h.dk_no || '152', dk_co: h.dk_co || '331', dk_kho: h.dk_kho || '',
+          ts: hg.ts || '', tien_thue: thue, tk_thue_no: '1331', tk_thue_co: '331',
+          tdlap: dateVN(h.tdlap), shdon: h.shdon, khieu: `${h.khmshdon || ''}${h.khhdon || ''}`, stt,
+        })
+      }
+    } else {
+      // chi phí (hoặc hàng hóa thiếu dòng): 1 dòng tổng
+      con.push({
+        dk_ma_gd: h.dk_ma_gd || (loai === 'hang_hoa' ? '2101' : '1309'),
+        dk_no: h.dk_no || (loai === 'hang_hoa' ? '152' : '6428'), dk_co: h.dk_co || '331',
+        nbmst: h.nbmst, thtien: h.tgtcthue, ten_hang: dien_giai,
+        ma_bravo: '', dvt: '', sluong: 1, dgia: h.tgtcthue,
+        ts: '', tien_thue: h.tgtthue, tk_thue_no: '1331', tk_thue_co: '331',
+        tdlap: dateVN(h.tdlap), shdon: h.shdon, khieu: `${h.khmshdon || ''}${h.khhdon || ''}`, stt,
+      })
+    }
+  }
+  return { me, con, soPhieuMap, dsHd }
+}
+
+function TabXuat() {
+  const [ky, setKy] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [batches, setBatches] = useState([])
+  const [msg, setMsg] = useState('')
+  const [loi, setLoi] = useState('')
+
+  async function taiBatch() {
+    const r = await data.xuatBatchList()
+    setBatches(r?.rows || [])
+  }
+  useEffect(() => { taiBatch() }, [])
+
+  async function xuat() {
+    setLoading(true); setMsg('Đang lấy dữ liệu…'); setLoi('')
+    const r = await data.xuatData(ky)
+    if (!r || r.ok === false) { setLoi(r?.loi || 'Lấy dữ liệu lỗi.'); setLoading(false); return }
+    const { hoadon = [], hang = [], mahang = [], cauhinh = [] } = r
+    if (!hoadon.length) { setLoi('Không có hóa đơn nào ĐÃ DUYỆT & chưa xuất. Vào tab Sổ để phân loại + duyệt trước.'); setLoading(false); return }
+
+    const { default: XLSX } = await import('xlsx')
+    // gom dòng hàng theo hóa đơn
+    const hangTheoHd = {}
+    for (const h of hang) (hangTheoHd[h.hoadon_id] ||= []).push(h)
+    const mahangMap = {}
+    for (const m of mahang) mahangMap[`${m.nbmst}||${(m.ten_hang || '').trim().toLowerCase()}`] = m
+    // cấu hình cột theo loại/bảng
+    const cot = (loai, bang) => cauhinh.filter(c => c.loai === loai && c.bang === bang).sort((a, b) => a.thu_tu - b.thu_tu)
+
+    const np = ganDuLieu(hoadon, hangTheoHd, mahangMap, 'hang_hoa')
+    const kk = ganDuLieu(hoadon, hangTheoHd, mahangMap, 'chi_phi')
+
+    const files = []
+    if (np.dsHd.length) {
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, buildSheet(XLSX, cot('nhap_mua', 'me'), np.me), 'Bảng mẹ')
+      XLSX.utils.book_append_sheet(wb, buildSheet(XLSX, cot('nhap_mua', 'con'), np.con), 'Bảng con')
+      XLSX.writeFile(wb, `BRAVO-1-PhieuNhapMua-${ky || 'all'}.xlsx`)
+      files.push('phiếu nhập mua')
+    }
+    if (kk.dsHd.length) {
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, buildSheet(XLSX, cot('ke_toan_khac', 'me'), kk.me), 'Bảng mẹ')
+      XLSX.utils.book_append_sheet(wb, buildSheet(XLSX, cot('ke_toan_khac', 'con'), kk.con), 'Bảng con')
+      XLSX.writeFile(wb, `BRAVO-2-KeToanKhac-${ky || 'all'}.xlsx`)
+      files.push('phiếu kế toán khác')
+    }
+
+    // ghi nhận đã xuất
+    const soPhieuMap = { ...np.soPhieuMap, ...kk.soPhieuMap }
+    const tongTien = hoadon.reduce((s, h) => s + (Number(h.tgtcthue) || 0), 0)
+    const tongThue = hoadon.reduce((s, h) => s + (Number(h.tgtthue) || 0), 0)
+    await data.xuatGhi({ ky, loai: 'ca_hai', so_phieu_map: soPhieuMap, tong_tien: tongTien, tong_thue: tongThue })
+    setMsg(`Đã xuất ${files.join(' + ')} · ${hoadon.length} tờ. File đã tải về máy. Kéo vào Bravo để Import.`)
+    setLoading(false); taiBatch()
+  }
+
+  async function huy(id) {
+    if (!confirm('Hủy lô này? Các tờ sẽ được bỏ đánh dấu "đã xuất" để xuất lại.')) return
+    await data.xuatBatchHuy(id); taiBatch()
+  }
+
+  return (
+    <div>
+      <div className="card">
+        <div className="grid4">
+          <div><label className="lbl">Kỳ (trống = tất cả tờ đã duyệt)</label>
+            <input className="inp" value={ky} onChange={e => setKy(e.target.value)} placeholder="vd 2026-08" /></div>
+          <div style={{ gridColumn: 'span 2' }}><label className="lbl">&nbsp;</label>
+            <button className="btn-ai" style={{ width: '100%' }} onClick={xuat} disabled={loading}>
+              {loading ? <Spin /> : 'Sinh file nạp Bravo (2 file)'}</button></div>
+        </div>
+        <div className="hint" style={{ marginTop: 8 }}>
+          Chỉ xuất tờ đã <b>phân loại + duyệt</b> (tab Sổ). Sinh 2 file: <b>BRAVO-1</b> (hàng hóa → phiếu nhập mua) và <b>BRAVO-2</b> (chi phí → phiếu kế toán khác). Tờ đã xuất được đánh dấu, không xuất trùng.
+        </div>
+        {msg && <div className="hint" style={{ marginTop: 8, color: 'var(--green)' }}>{msg}</div>}
+        {loi && <div className="hint" style={{ marginTop: 8, color: 'var(--magenta)' }}>{loi}</div>}
+      </div>
+
+      <div className="card">
+        <div className="card-t">Nhật ký xuất</div>
+        {batches.length === 0 && <div className="hint">Chưa có lô xuất nào.</div>}
+        {batches.length > 0 && (
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead><tr><th>Thời gian</th><th>Kỳ</th><th>Số tờ</th><th>Tổng tiền</th><th>Tổng thuế</th><th>Trạng thái</th><th></th></tr></thead>
+              <tbody>
+                {batches.map(b => (
+                  <tr key={b.id} style={b.da_huy ? { opacity: .5 } : undefined}>
+                    <td>{dateVN(b.tao_luc)}</td>
+                    <td>{b.ky || '—'}</td>
+                    <td>{b.so_to}</td>
+                    <td className="money">{money(b.tong_tien)}</td>
+                    <td className="money">{money(b.tong_thue)}</td>
+                    <td>{b.da_huy ? <Chip kind="gray">Đã hủy</Chip> : <Chip kind="ok">Đã xuất</Chip>}</td>
+                    <td>{!b.da_huy && <button className="btn-ghost btn-mini" onClick={() => huy(b.id)}>Hủy để xuất lại</button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+
 export default function SoMuaVao() {
   const [tab, setTab] = useState('so')
   return (
@@ -362,9 +537,11 @@ export default function SoMuaVao() {
       <div className="tabs">
         <div className={'tab' + (tab === 'so' ? ' on' : '')} onClick={() => setTab('so')}>Sổ &amp; phân loại</div>
         <div className={'tab' + (tab === 'ncc' ? ' on' : '')} onClick={() => setTab('ncc')}>Danh mục NCC</div>
+        <div className={'tab' + (tab === 'xuat' ? ' on' : '')} onClick={() => setTab('xuat')}>Xuất Bravo</div>
       </div>
       {tab === 'so' && <TabSo />}
       {tab === 'ncc' && <TabNCC />}
+      {tab === 'xuat' && <TabXuat />}
     </div>
   )
 }
