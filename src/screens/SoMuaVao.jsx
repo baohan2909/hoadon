@@ -386,14 +386,19 @@ function ganDuLieu(hoadon, hangTheoHd, mahangMap) {
     soPhieuMap[h.id] = so_phieu
     const laHang = h.loai_phieu !== 'chi_phi'
     const tsPct = (Number(h.tgtcthue) > 0) ? Math.round((Number(h.tgtthue) || 0) / Number(h.tgtcthue) * 100) : 0
+    const dsHang = hangTheoHd[h.id] || []
+    // Diễn giải = ghép tên các mặt hàng + số hóa đơn (theo item - số HĐ)
+    const tenGhep = dsHang.length
+      ? [...new Set(dsHang.map(x => (x.ten || '').trim()).filter(Boolean))].join(', ')
+      : (laHang ? 'Mua hàng' : 'Chi phí dịch vụ')
+    const dien_giai = `${tenGhep} - ${h.shdon || ''}`.trim()
     dauphieu.push({
       so_phieu, ngay_ct: ddmmyyyy(h.tdlap), nbmst: h.nbmst, nbten: h.nbten, dia_chi: h.dia_chi || '',
-      ma_gd: h.dk_ma_gd || '2101', dien_giai: laHang ? 'Mua hàng' : 'Chi phí',
+      ma_gd: h.dk_ma_gd || '2101', dien_giai,
       dk_co: h.dk_co || '331', nhan_vien: '', bo_phan: '', loai_thue: maLoaiThue(tsPct),
       dk_no: h.dk_no || (laHang ? '1561' : '6428'),
       ngay_hd: ddmmyyyy(h.tdlap), shdon: h.shdon, mau_so: h.khmshdon || '1', seri: h.khhdon || '',
     })
-    const dsHang = hangTheoHd[h.id] || []
     if (laHang && dsHang.length) {
       for (const hg of dsHang) {
         const key = `${h.nbmst}||${(hg.ten || '').trim().toLowerCase()}`
