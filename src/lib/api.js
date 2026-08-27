@@ -99,6 +99,23 @@ export const data = {
   xuatKiem: (ky) => callFn(FN_DATA, { action: 'xuat_kiem', ky }),
   mapDoiTuong: (khoa, ma) => callFn(FN_DATA, { action: 'map_doituong', khoa, ma }),
   mapVatTu: (ten_kd, ma) => callFn(FN_DATA, { action: 'map_vattu', ten_kd, ma }),
+  // ── Bàn kế toán tháng (v0.80) ──
+  kyDem: () => callFn(FN_DATA, { action: 'ky_dem' }),
+  banList: () => callFn(FN_DATA, { action: 'ban_list' }),
+  banTao: (q) => callFn(FN_DATA, { action: 'ban_tao', ...q }),
+  banChay: (ban_id) => callFn(FN_DATA, { action: 'ban_chay', ban_id }),
+  banXem: (ban_id) => callFn(FN_DATA, { action: 'ban_xem', ban_id }),
+  banSuaDong: (q) => callFn(FN_DATA, { action: 'ban_sua_dong', ...q }),
+  banSuaCt: (q) => callFn(FN_DATA, { action: 'ban_sua_ct', ...q }),
+  banGiaiVatTu: (q) => callFn(FN_DATA, { action: 'ban_giai_vattu', ...q }),
+  banGiaiDoiTuong: (q) => callFn(FN_DATA, { action: 'ban_giai_doituong', ...q }),
+  banGoiY: (loai, ten) => callFn(FN_DATA, { action: 'ban_goi_y', loai, ten }),
+  banXuat: (ban_id, nguoi) => callFn(FN_DATA, { action: 'ban_xuat', ban_id, nguoi }),
+  banMoLai: (ban_id) => callFn(FN_DATA, { action: 'ban_mo_lai', ban_id }),
+  banXoa: (ban_id) => callFn(FN_DATA, { action: 'ban_xoa', ban_id }),
+  banLog: (ban_id) => callFn(FN_DATA, { action: 'ban_log', ban_id }),
+  baoCaoThang: (ky) => callFn(FN_DATA, { action: 'bao_cao_thang', ky }),
+  banBoQuaLoi: (q) => callFn(FN_DATA, { action: 'ban_bo_qua_loi', ...q }),
 }
 
 // ---- Trợ lý AI ----

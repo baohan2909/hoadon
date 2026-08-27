@@ -1,0 +1,516 @@
+import React, { useState, useEffect, useRef } from 'react'
+import { data } from '../../lib/api'
+import { money, dateVN } from '../../lib/fmt'
+import { Spin } from '../../lib/ui'
+
+// Nhãn tiếng Việt cho từng mã lỗi động cơ phân loại sinh ra
+const LOI_LABEL = {
+  THIEU_MA_DOITUONG: 'Thiếu mã đối tượng',
+  THIEU_MA_VATTU: 'Thiếu mã vật tư',
+  NCC_RUI_RO: 'NCC đang ngừng hoạt động',
+  TO_DA_HUY: 'Hóa đơn đã bị hủy',
+  TO_DA_THAY_THE: 'Hóa đơn đã bị thay thế',
+  TO_BI_TU_CHOI: 'Cơ quan thuế từ chối cấp mã',
+  TIEN_0: 'Số tiền bằng 0',
+  THIEU_DONG_HANG: 'Thiếu dòng hàng chi tiết',
+}
+const TRANG_THAI_LABEL = { moi: 'Mới tạo', co_loi: 'Còn lỗi', san_sang: 'Sẵn sàng xuất', da_xuat: 'Đã xuất' }
+
+// Gom lỗi rời rạc thành từng NHÓM (theo tên vật tư / theo NCC / theo loại lỗi khác)
+// để khối rà lỗi hiện "12 tờ thiếu mã X" thay vì liệt kê 12 dòng trùng lặp.
+function nhomLoi(dong, ct) {
+  const ctTheoDong = {}
+  for (const c of ct) (ctTheoDong[c.dong_id] ||= []).push(c)
+  const vattuMap = new Map(), doituongMap = new Map(), khacMap = new Map()
+
+  for (const d of dong) {
+    const loiGop = d.loi_gop || d.loi || []
+    for (const c of ctTheoDong[d.id] || []) {
+      if ((c.loi || []).includes('THIEU_MA_VATTU')) {
+        if (!vattuMap.has(c.ten_hang)) vattuMap.set(c.ten_hang, { ten: c.ten_hang, items: [] })
+        vattuMap.get(c.ten_hang).items.push({ dongId: d.id, ctId: c.id, shdon: d.shdon, nbten: d.nbten })
+      }
+    }
+    for (const ml of loiGop) {
+      if (ml === 'THIEU_MA_VATTU') continue
+      if (ml === 'THIEU_MA_DOITUONG') {
+        const key = d.nbmst || d.nbten
+        if (!doituongMap.has(key)) doituongMap.set(key, { mst: d.nbmst, ten: d.nbten, items: [] })
+        doituongMap.get(key).items.push({ dongId: d.id, shdon: d.shdon })
+      } else {
+        if (!khacMap.has(ml)) khacMap.set(ml, [])
+        khacMap.get(ml).push({ dongId: d.id, shdon: d.shdon, nbten: d.nbten })
+      }
+    }
+  }
+  return {
+    vattu: [...vattuMap.values()],
+    doituong: [...doituongMap.values()],
+    khac: [...khacMap.entries()].map(([ma, items]) => ({ ma, items })),
+  }
+}
+
+// ══════════════════ Chọn nhiều kỳ (không gõ tay, không chú thích dài) ══════════════════
+function KyPicker({ kyOptions, value, onChange }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  useEffect(() => {
+    const h = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false) }
+    document.addEventListener('mousedown', h)
+    return () => document.removeEventListener('mousedown', h)
+  }, [])
+  function toggle(ma) { const s = new Set(value); s.has(ma) ? s.delete(ma) : s.add(ma); onChange([...s]) }
+  const label = value.length === 0 ? 'Chọn kỳ…'
+    : value.length === 1 ? (kyOptions.find(k => k.ma_ky === value[0])?.nhan || value[0])
+    : `${value.length} kỳ đã chọn`
+  return (
+    <div className="sel" ref={box}>
+      <button type="button" className={'sel-btn' + (value.length ? '' : ' ph')} onClick={() => setOpen(!open)}>{label}</button>
+      {open && (
+        <div className="sel-pop">
+          <div className="sel-item" onClick={() => onChange(kyOptions.map(k => k.ma_ky))}><span><b>Chọn tất cả</b></span></div>
+          {kyOptions.map(k => (
+            <div key={k.ma_ky} className={'sel-item' + (value.includes(k.ma_ky) ? ' on' : '')} onClick={() => toggle(k.ma_ky)}>
+              <span>{k.nhan} <span style={{ color: 'var(--ink2)', fontWeight: 400 }}>· {k.so_to} tờ</span></span>
+            </div>
+          ))}
+          {kyOptions.length === 0 && <div className="sel-item muted">Chưa có kỳ nào</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ══════════════════ Ô gõ + gợi ý dò gần đúng (trigram) ══════════════════
+function GoiYInput({ loai, placeholder, onChon }) {
+  const [q, setQ] = useState('')
+  const [goiY, setGoiY] = useState([])
+  const [open, setOpen] = useState(false)
+  const timer = useRef(null)
+  function onType(v) {
+    setQ(v); clearTimeout(timer.current)
+    if (v.trim().length < 2) { setGoiY([]); setOpen(false); return }
+    timer.current = setTimeout(async () => {
+      const r = await data.banGoiY(loai, v)
+      setGoiY(r?.rows || []); setOpen(true)
+    }, 280)
+  }
+  return (
+    <div className="goi-y-wrap">
+      <input className="inp" style={{ height: 32 }} placeholder={placeholder} value={q}
+        onChange={e => onType(e.target.value)} onFocus={() => goiY.length && setOpen(true)} />
+      {open && goiY.length > 0 && (
+        <div className="goi-y-pop">
+          {goiY.map((g, i) => (
+            <div key={i} className="goi-y-item" onClick={() => { setQ(g.ma); setOpen(false); onChon(g) }}>
+              <span>{g.ma} — {g.ten}{g.mst ? ` (${g.mst})` : ''}</span>
+              <span className="diem">{Math.round((g.diem || 0) * 100)}%</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ══════════════════ Khối rà lỗi — accordion, giải hàng loạt ══════════════════
+function KhoiLoi({ nhom, banId, onReload }) {
+  const [moNhom, setMoNhom] = useState(null)
+  const [dangLuu, setDangLuu] = useState(false)
+
+  async function apDungVatTu(ten, item) { setDangLuu(true); await data.banGiaiVatTu({ ban_id: banId, ten, ma: item.ma }); setDangLuu(false); onReload() }
+  async function apDungDoiTuong(mst, ten, item) { setDangLuu(true); await data.banGiaiDoiTuong({ ban_id: banId, mst, ten, ma: item.ma }); setDangLuu(false); onReload() }
+  async function boQua(dongId, ma_loi) { setDangLuu(true); await data.banBoQuaLoi({ ban_id: banId, bang: 'dong', id: dongId, ma_loi }); setDangLuu(false); onReload() }
+
+  if (!nhom.vattu.length && !nhom.doituong.length && !nhom.khac.length) return null
+
+  return (
+    <div>
+      {nhom.vattu.map(v => (
+        <div key={'vt' + v.ten} className={'loi-nhom' + (moNhom === 'vt' + v.ten ? ' mo' : '')}>
+          <div className="loi-hd" onClick={() => setMoNhom(moNhom === 'vt' + v.ten ? null : 'vt' + v.ten)}>
+            <span className="dem">{v.items.length}</span>
+            <span className="ten">Vật tư <b>"{v.ten}"</b> chưa có trong danh mục</span>
+            <span className="caret" />
+          </div>
+          {moNhom === 'vt' + v.ten && (
+            <div className="loi-body">
+              <div className="hint" style={{ marginBottom: 8 }}>Xuất hiện ở hóa đơn: {v.items.map(i => i.shdon).join(', ')}. Gõ tên/mã đúng để tìm trong danh mục — chọn 1 lần, áp cho mọi dòng cùng tên:</div>
+              <GoiYInput loai="vattu" placeholder="Gõ tên hoặc mã vật tư…" onChon={item => apDungVatTu(v.ten, item)} />
+            </div>
+          )}
+        </div>
+      ))}
+      {nhom.doituong.map(d => (
+        <div key={'dt' + (d.mst || d.ten)} className={'loi-nhom' + (moNhom === 'dt' + (d.mst || d.ten) ? ' mo' : '')}>
+          <div className="loi-hd" onClick={() => setMoNhom(moNhom === 'dt' + (d.mst || d.ten) ? null : 'dt' + (d.mst || d.ten))}>
+            <span className="dem">{d.items.length}</span>
+            <span className="ten">NCC <b>{d.ten}</b>{d.mst ? ` (MST ${d.mst})` : ''} chưa có mã đối tượng</span>
+            <span className="caret" />
+          </div>
+          {moNhom === 'dt' + (d.mst || d.ten) && (
+            <div className="loi-body">
+              <div className="hint" style={{ marginBottom: 8 }}>Hóa đơn: {d.items.map(i => i.shdon).join(', ')}. Gõ tên/mã đúng để tìm trong danh mục:</div>
+              <GoiYInput loai="doituong" placeholder="Gõ tên hoặc mã đối tượng…" onChon={item => apDungDoiTuong(d.mst, d.ten, item)} />
+            </div>
+          )}
+        </div>
+      ))}
+      {nhom.khac.map(k => (
+        <div key={'kh' + k.ma} className={'loi-nhom' + (moNhom === 'kh' + k.ma ? ' mo' : '')}>
+          <div className="loi-hd" onClick={() => setMoNhom(moNhom === 'kh' + k.ma ? null : 'kh' + k.ma)}>
+            <span className="dem">{k.items.length}</span>
+            <span className="ten">{LOI_LABEL[k.ma] || k.ma}</span>
+            <span className="caret" />
+          </div>
+          {moNhom === 'kh' + k.ma && (
+            <div className="loi-body">
+              {k.items.map(it => (
+                <div key={it.dongId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
+                  <span style={{ flex: 1, fontSize: 12.5 }}>{it.nbten} · HĐ {it.shdon}</span>
+                  <button className="btn-ghost btn-mini" onClick={() => boQua(it.dongId, k.ma)} disabled={dangLuu}>Đã kiểm tra, vẫn xuất</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ══════════════════ Bảng xem trước — 2 sub-tab, sửa ô trực tiếp ══════════════════
+function BangXemTruoc({ dong, ct, banId, onReload }) {
+  const [tab, setTab] = useState('dau')
+  const ctTheoDong = {}; for (const c of ct) (ctTheoDong[c.dong_id] ||= []).push(c)
+  const dongBang = {}; for (const d of dong) dongBang[d.id] = d
+
+  async function suaDong(id, field, value) { await data.banSuaDong({ ban_id: banId, id, patch: { [field]: value } }); onReload() }
+  async function suaCt(id, field, value) { await data.banSuaCt({ ban_id: banId, id, patch: { [field]: value } }); onReload() }
+
+  return (
+    <div>
+      <div className="subtab">
+        <button className={'subtab-btn' + (tab === 'dau' ? ' on' : '')} onClick={() => setTab('dau')}>Đầu phiếu ({dong.length})</button>
+        <button className={'subtab-btn' + (tab === 'ct' ? ' on' : '')} onClick={() => setTab('ct')}>Chi tiết lưới ({ct.length})</button>
+      </div>
+      {tab === 'dau' && (
+        <div className="tbl-wrap">
+          <table className="tbl">
+            <thead><tr>
+              <th>Số CT</th><th className="left">Nhà cung cấp</th><th>Mã ĐT</th><th>Số HĐ</th>
+              <th className="left">Diễn giải</th><th>Tk Nợ</th><th>Tk Có</th><th>Loại thuế</th><th>Tiền</th><th>Trạng thái</th>
+            </tr></thead>
+            <tbody>
+              {dong.map(d => {
+                const loiGop = d.loi_gop || d.loi || []
+                return (
+                  <tr key={d.id} className={loiGop.length ? 'dong-loi' : ''}>
+                    <td style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>{d.so_phieu}</td>
+                    <td className="left">{d.nbten}<div style={{ fontSize: 10.5, color: 'var(--ink2)' }}>{d.nbmst}</div></td>
+                    <td className={d.sua_tay && d.ma_doituong ? 'sua-tay' : ''}>
+                      <input className="tbl-inp" style={{ textAlign: 'center' }} defaultValue={d.ma_doituong || ''}
+                        onBlur={e => e.target.value !== (d.ma_doituong || '') && suaDong(d.id, 'ma_doituong', e.target.value)} />
+                    </td>
+                    <td>{d.shdon}</td>
+                    <td className="left"><input className="tbl-inp" defaultValue={d.dien_giai || ''}
+                      onBlur={e => e.target.value !== (d.dien_giai || '') && suaDong(d.id, 'dien_giai', e.target.value)} /></td>
+                    <td><input className="tbl-inp" style={{ textAlign: 'center', fontFamily: 'var(--mono)' }} defaultValue={d.dk_no || ''}
+                      onBlur={e => e.target.value !== (d.dk_no || '') && suaDong(d.id, 'dk_no', e.target.value)} /></td>
+                    <td style={{ fontFamily: 'var(--mono)' }}>{d.dk_co}</td>
+                    <td style={{ fontFamily: 'var(--mono)' }}>{d.loai_thue}</td>
+                    <td className="money">{money(d.tgtcthue)}</td>
+                    <td>{loiGop.length
+                      ? <span style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-start' }}>
+                          {loiGop.map(l => <span key={l} style={{ fontSize: 10, color: 'var(--red)', whiteSpace: 'nowrap' }}><span className="loi-badge" />{LOI_LABEL[l] || l}</span>)}
+                        </span>
+                      : <span style={{ color: 'var(--green)' }}>✓ Sạch</span>}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {tab === 'ct' && (
+        <div className="tbl-wrap">
+          <table className="tbl">
+            <thead><tr><th>Số CT</th><th>Mã hàng</th><th className="left">Tên hàng</th><th>ĐVT</th><th>Tk Nợ</th><th>Kho</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th><th>Trạng thái</th></tr></thead>
+            <tbody>
+              {ct.map(c => {
+                const coLoi = (c.loi || []).length > 0
+                return (
+                  <tr key={c.id} className={coLoi ? 'dong-loi' : ''}>
+                    <td style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>{dongBang[c.dong_id]?.so_phieu}</td>
+                    <td className={c.sua_tay && c.ma_bravo ? 'sua-tay' : ''}>
+                      <input className="tbl-inp" style={{ textAlign: 'center' }} defaultValue={c.ma_bravo || ''}
+                        onBlur={e => e.target.value !== (c.ma_bravo || '') && suaCt(c.id, 'ma_bravo', e.target.value)} />
+                    </td>
+                    <td className="left">{c.ten_hang}</td>
+                    <td>{c.dvt}</td>
+                    <td style={{ fontFamily: 'var(--mono)' }}>{c.dk_no}</td>
+                    <td>{c.dk_kho}</td>
+                    <td>{c.sluong}</td>
+                    <td className="money">{money(c.dgia)}</td>
+                    <td className="money">{money(c.thtien)}</td>
+                    <td>{coLoi ? <span style={{ fontSize: 10, color: 'var(--red)' }}><span className="loi-badge" />{LOI_LABEL[c.loi[0]] || c.loi[0]}</span> : <span style={{ color: 'var(--green)' }}>✓</span>}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ══════════════════ Chi tiết 1 bàn — pipeline, thẻ số, rà lỗi, xem trước, xuất ══════════════════
+function ChiTietBan({ banId, onDong }) {
+  const [ban, setBan] = useState(null)
+  const [dong, setDong] = useState([])
+  const [ct, setCt] = useState([])
+  const [cauhinh, setCauhinh] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [dangChay, setDangChay] = useState(false)
+  const [dangXuat, setDangXuat] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [xemLog, setXemLog] = useState(false)
+  const [logs, setLogs] = useState([])
+
+  async function tai() {
+    setLoading(true)
+    const r = await data.banXem(banId)
+    if (r?.ok) { setBan(r.ban); setDong(r.dong || []); setCt(r.ct || []); setCauhinh(r.cauhinh || []) }
+    setLoading(false)
+  }
+  useEffect(() => { tai() }, [banId])
+
+  async function chay() {
+    setDangChay(true); setMsg('')
+    const r = await data.banChay(banId)
+    setDangChay(false)
+    if (!r?.ok) { setMsg(r?.loi || 'Chạy máy lỗi'); return }
+    tai()
+  }
+
+  // Dựng file Excel đúng mẫu Bravo (Đầu phiếu + Chi tiết lưới) từ dữ liệu bàn đã chốt
+  async function dungFile(ExcelJS) {
+    const cot = (bang) => cauhinh.filter(c => c.bang === bang).sort((a, b) => a.thu_tu - b.thu_tu)
+    const ve = (ws, cols, rows) => {
+      ws.addRow(cols.map(c => c.ten_ky_thuat)); ws.addRow(cols.map(c => c.ten_viet || ''))
+      for (const r of rows) ws.addRow(cols.map(c => { const v = r[c.nguon]; return v == null ? '' : v }))
+      const h1 = ws.getRow(1); h1.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+      h1.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF14213A' } }; c.alignment = { horizontal: 'center', vertical: 'middle' } })
+      const h2 = ws.getRow(2); h2.font = { italic: true, color: { argb: 'FF6B7280' }, size: 9 }
+      h2.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF6F4' } } })
+      cols.forEach((c, i) => ws.getColumn(i + 1).width = Math.max((c.ten_viet || '').length + 2, 11))
+      ws.views = [{ state: 'frozen', ySplit: 2 }]
+    }
+    const wb = new ExcelJS.Workbook()
+    ve(wb.addWorksheet('Đầu phiếu'), cot('me'), dong)
+    ve(wb.addWorksheet('Chi tiết lưới'), cot('con'), ct)
+    return wb
+  }
+
+  async function xuat() {
+    setDangXuat(true); setMsg('')
+    const r = await data.banXuat(banId, 'Aroma')
+    if (!r?.ok) { setDangXuat(false); setMsg(r?.loi || 'Xuất thất bại'); return }
+    const ExcelJS = (await import('exceljs')).default
+    const wb = await dungFile(ExcelJS)
+    const buf = await wb.xlsx.writeBuffer()
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob); a.download = `BRAVO-PhieuNhapMua-${(ban?.ten || 'ban').replace(/\s+/g, '-')}.xlsx`; a.click()
+    URL.revokeObjectURL(a.href)
+    setDangXuat(false); setMsg('Đã xuất thành công — file đã tải về máy, kéo vào Bravo để Import.')
+    tai()
+  }
+
+  async function taiLaiFile() {
+    const ExcelJS = (await import('exceljs')).default
+    const wb = await dungFile(ExcelJS)
+    const buf = await wb.xlsx.writeBuffer()
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob); a.download = `BRAVO-PhieuNhapMua-${(ban?.ten || 'ban').replace(/\s+/g, '-')}.xlsx`; a.click()
+    URL.revokeObjectURL(a.href)
+  }
+
+  async function moLai() {
+    if (!confirm('Mở lại bàn để chỉnh sửa? Lô xuất trước sẽ được hủy (xuất lại sẽ cấp lô mới).')) return
+    await data.banMoLai(banId); tai()
+  }
+
+  async function xemNhatKy() {
+    const r = await data.banLog(banId)
+    setLogs(r?.rows || []); setXemLog(true)
+  }
+
+  if (loading) return <div className="center-pad"><Spin /></div>
+  if (!ban) return <div className="hint">Không tìm thấy bàn.</div>
+
+  const nhom = nhomLoi(dong, ct)
+  const coLoi = ban.tong_loi > 0
+  const daXuat = ban.trang_thai === 'da_xuat'
+  const chuaChay = !ban.chay_luc
+
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+        <button className="btn-ghost btn-mini" onClick={onDong}>← Danh sách bàn</button>
+        <div style={{ flex: 1 }} />
+        <button className="btn-ghost btn-mini" onClick={xemNhatKy}>Nhật ký</button>
+        {daXuat && <button className="btn-ghost btn-mini" onClick={taiLaiFile}>Tải lại file</button>}
+      </div>
+
+      <div className="pipeline">
+        <div className={'pipe-step' + (chuaChay ? ' now' : ' done')}><span className="n">1</span>Nạp</div>
+        <div className={'pipe-arrow' + (!chuaChay ? ' done' : '')} />
+        <div className={'pipe-step' + (chuaChay ? '' : ' done')}><span className="n">2</span>Chạy máy</div>
+        <div className={'pipe-arrow' + (!chuaChay ? ' done' : '')} />
+        <div className={'pipe-step' + (chuaChay ? '' : coLoi ? ' loi' : ' done')}><span className="n">3</span>Rà lỗi</div>
+        <div className={'pipe-arrow' + (!chuaChay && !coLoi ? ' done' : '')} />
+        <div className={'pipe-step' + (!chuaChay && !coLoi ? (daXuat ? ' done' : ' now') : '')}><span className="n">4</span>Sẵn sàng</div>
+        <div className={'pipe-arrow' + (daXuat ? ' done' : '')} />
+        <div className={'pipe-step' + (daXuat ? ' done' : '')}><span className="n">5</span>Đã xuất</div>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+        <h2 style={{ margin: 0, fontSize: 16 }}>{ban.ten}</h2>
+        <span className={'ban-trangthai ' + ban.trang_thai}>{TRANG_THAI_LABEL[ban.trang_thai]}</span>
+      </div>
+
+      <div className="grid4" style={{ marginBottom: 14 }}>
+        <div className="the-g"><div className="lab">Tổng tờ</div><div className="num">{ban.tong_to}</div></div>
+        <div className={'the-g' + (coLoi ? ' warn' : '')}><div className="lab">Còn lỗi</div><div className="num">{ban.tong_loi}</div></div>
+        <div className="the-g"><div className="lab">Tổng tiền</div><div className="num" style={{ fontSize: 21 }}>{money(ban.tong_tien)}</div></div>
+        <div className="the-g"><div className="lab">Tổng thuế</div><div className="num" style={{ fontSize: 21 }}>{money(ban.tong_thue)}</div></div>
+      </div>
+
+      {chuaChay && (
+        <div className="card" style={{ textAlign: 'center', padding: 34 }}>
+          <div className="hint" style={{ marginBottom: 16, fontSize: 13 }}>Bàn đã tạo, chưa chạy máy phân loại. App sẽ tự đọc toàn bộ hóa đơn của kỳ, phân loại hàng hóa/chi phí, map định khoản + mã vật tư + mã đối tượng.</div>
+          <button className="btn-ai" onClick={chay} disabled={dangChay}>{dangChay ? <Spin /> : 'Chạy máy phân loại'}</button>
+        </div>
+      )}
+
+      {!chuaChay && coLoi && (
+        <div className="card">
+          <div className="card-t">Rà lỗi — {ban.tong_loi} tờ cần bổ sung trước khi xuất</div>
+          <KhoiLoi nhom={nhom} banId={banId} onReload={tai} />
+        </div>
+      )}
+
+      {!chuaChay && (
+        <div className="card">
+          <div className="card-t">Xem trước dữ liệu xuất</div>
+          <BangXemTruoc dong={dong} ct={ct} banId={banId} onReload={tai} />
+        </div>
+      )}
+
+      {!chuaChay && (
+        <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button className="btn-ghost" onClick={chay} disabled={dangChay}>{dangChay ? <Spin /> : 'Chạy lại'}</button>
+          <div style={{ flex: 1 }} />
+          {daXuat ? (
+            <button className="btn-ghost" onClick={moLai}>Mở lại để sửa</button>
+          ) : (
+            <button className="btn-ai" onClick={xuat} disabled={coLoi || dangXuat} title={coLoi ? `Còn ${ban.tong_loi} lỗi` : ''}>
+              {dangXuat ? <Spin /> : coLoi ? `Còn ${ban.tong_loi} lỗi, chưa thể xuất` : 'Xuất file Bravo'}
+            </button>
+          )}
+          {msg && <div className="hint" style={{ width: '100%', color: msg.includes('thành công') ? 'var(--green)' : 'var(--magenta)' }}>{msg}</div>}
+        </div>
+      )}
+
+      {xemLog && (
+        <div className="drawer-bg" onClick={() => setXemLog(false)}>
+          <div className="drawer" onClick={e => e.stopPropagation()} style={{ maxWidth: 480, padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 14 }}>
+              <b>Nhật ký bàn</b><button className="btn-ghost btn-mini" onClick={() => setXemLog(false)}>Đóng</button>
+            </div>
+            {logs.map(l => (
+              <div key={l.id} className="log-item">
+                <span className="luc">{new Date(l.luc).toLocaleString('vi-VN')}</span>
+                <span className="hd">{l.hanh_dong}</span>
+                <span style={{ flex: 1 }}>{l.chi_tiet}</span>
+              </div>
+            ))}
+            {logs.length === 0 && <div className="hint">Chưa có nhật ký.</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ══════════════════ Danh sách bàn + tạo mới ══════════════════
+function DanhSachBan({ onChon }) {
+  const [banList, setBanList] = useState([])
+  const [kyOptions, setKyOptions] = useState([])
+  const [kyChon, setKyChon] = useState([])
+  const [ten, setTen] = useState('')
+  const [dangTao, setDangTao] = useState(false)
+  const [loading, setLoading] = useState(true)
+
+  async function tai() {
+    setLoading(true)
+    const [rb, rk] = await Promise.all([data.banList(), data.kyDem()])
+    setBanList(rb?.rows || [])
+    setKyOptions((rk?.rows || []).map(k => ({ ma_ky: k.ma_ky, nhan: `${k.ma_ky.slice(5, 7)}/${k.ma_ky.slice(0, 4)}`, so_to: k.so_to })))
+    setLoading(false)
+  }
+  useEffect(() => { tai() }, [])
+
+  async function tao() {
+    if (!kyChon.length) return
+    setDangTao(true)
+    const r = await data.banTao({ ky_list: kyChon, ten: ten || undefined })
+    setDangTao(false)
+    if (r?.ok) onChon(r.ban.id)
+  }
+
+  return (
+    <div>
+      <div className="card">
+        <div className="card-t">Tạo bàn mới</div>
+        <div className="grid4">
+          <div style={{ gridColumn: 'span 2' }}>
+            <label className="lbl">Kỳ</label>
+            <KyPicker kyOptions={kyOptions} value={kyChon} onChange={setKyChon} />
+          </div>
+          <div><label className="lbl">Tên bàn (tùy chọn)</label>
+            <input className="inp" value={ten} onChange={e => setTen(e.target.value)} placeholder="Tự đặt theo kỳ" /></div>
+          <div><label className="lbl">&nbsp;</label>
+            <button className="btn-ai" style={{ width: '100%' }} onClick={tao} disabled={!kyChon.length || dangTao}>
+              {dangTao ? <Spin /> : 'Tạo bàn'}</button></div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-t">Các bàn đã tạo</div>
+        {loading && <div className="center-pad"><Spin /></div>}
+        {!loading && banList.length === 0 && <div className="hint">Chưa có bàn nào. Chọn kỳ ở trên rồi bấm Tạo bàn.</div>}
+        {banList.map(b => (
+          <div key={b.id} className="ban-card" onClick={() => onChon(b.id)}>
+            <div className="mid">
+              <div className="ten">{b.ten}</div>
+              <div className="meta">{b.tong_to} tờ · {money(b.tong_tien)} đ · tạo {dateVN(b.tao_luc)}</div>
+            </div>
+            <span className={'ban-trangthai ' + b.trang_thai}>
+              {b.trang_thai === 'co_loi' ? `${b.tong_loi} lỗi` : TRANG_THAI_LABEL[b.trang_thai]}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ══════════════════ Vỏ ngoài ══════════════════
+export default function BanKeToan() {
+  const [banId, setBanId] = useState(null)
+  return banId ? <ChiTietBan banId={banId} onDong={() => setBanId(null)} /> : <DanhSachBan onChon={setBanId} />
+}
