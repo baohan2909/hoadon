@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { data } from '../../lib/api'
 import { money, dateVN } from '../../lib/fmt'
-import { Spin } from '../../lib/ui'
+import { Chip, Spin } from '../../lib/ui'
 
 // Nhãn tiếng Việt cho từng mã lỗi động cơ phân loại sinh ra
 const LOI_LABEL = {
@@ -113,68 +113,101 @@ function GoiYInput({ loai, placeholder, onChon }) {
   )
 }
 
-// ══════════════════ Khối rà lỗi — accordion, giải hàng loạt ══════════════════
-function KhoiLoi({ nhom, banId, onReload }) {
-  const [moNhom, setMoNhom] = useState(null)
+// ══════════════════ Khối rà lỗi — BẢNG, tìm nhanh, lọc theo loại, sửa tại dòng ══════════════════
+const LOAI_LOI_TAB = [
+  { v: '', label: 'Tất cả' },
+  { v: 'vattu', label: 'Vật tư' },
+  { v: 'doituong', label: 'Đối tượng' },
+  { v: 'khac', label: 'Khác' },
+]
+const TRANG = 50
+const boDauTim = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase()
+
+function DongRaLoi({ row, banId, onReload }) {
   const [dangLuu, setDangLuu] = useState(false)
+  async function apDungVatTu(item) { setDangLuu(true); await data.banGiaiVatTu({ ban_id: banId, ten: row.ten, ma: item.ma }); setDangLuu(false); onReload() }
+  async function apDungDoiTuong(item) { setDangLuu(true); await data.banGiaiDoiTuong({ ban_id: banId, mst: row.mst, ten: row.ten, ma: item.ma }); setDangLuu(false); onReload() }
+  async function boQua() { setDangLuu(true); await data.banBoQuaLoi({ ban_id: banId, bang: 'dong', id: row.dongId, ma_loi: row.maLoi }); setDangLuu(false); onReload() }
 
-  async function apDungVatTu(ten, item) { setDangLuu(true); await data.banGiaiVatTu({ ban_id: banId, ten, ma: item.ma }); setDangLuu(false); onReload() }
-  async function apDungDoiTuong(mst, ten, item) { setDangLuu(true); await data.banGiaiDoiTuong({ ban_id: banId, mst, ten, ma: item.ma }); setDangLuu(false); onReload() }
-  async function boQua(dongId, ma_loi) { setDangLuu(true); await data.banBoQuaLoi({ ban_id: banId, bang: 'dong', id: dongId, ma_loi }); setDangLuu(false); onReload() }
+  return (
+    <tr className={'loi-row loi-row-' + row.loai}>
+      <td>{row.loai === 'vattu' && <Chip>Vật tư</Chip>}{row.loai === 'doituong' && <Chip kind="warn">Đối tượng</Chip>}{row.loai === 'khac' && <Chip kind="err">Khác</Chip>}</td>
+      <td className="left">
+        <b>{row.ten || <i style={{ color: 'var(--ink2)' }}>(trống)</i>}</b>
+        {row.mst && <div style={{ fontSize: 10.5, color: 'var(--ink2)' }}>MST {row.mst}</div>}
+      </td>
+      <td><span className="dem-loi">{row.soDong}</span></td>
+      <td className="left" style={{ fontSize: 11.5, color: 'var(--ink2)', maxWidth: 220 }}>
+        {row.hoaDon.slice(0, 4).join(', ')}{row.hoaDon.length > 4 ? ` +${row.hoaDon.length - 4} nữa` : ''}
+      </td>
+      <td style={{ minWidth: 220 }}>
+        {row.loai === 'vattu' && <GoiYInput loai="vattu" placeholder="Gõ tên/mã vật tư…" onChon={apDungVatTu} />}
+        {row.loai === 'doituong' && <GoiYInput loai="doituong" placeholder="Gõ tên/mã đối tượng…" onChon={apDungDoiTuong} />}
+        {row.loai === 'khac' && <button className="btn-ghost btn-mini" onClick={boQua} disabled={dangLuu}>Đã kiểm tra, vẫn xuất</button>}
+      </td>
+    </tr>
+  )
+}
 
-  if (!nhom.vattu.length && !nhom.doituong.length && !nhom.khac.length) return null
+function KhoiLoi({ nhom, banId, onReload }) {
+  const [q, setQ] = useState('')
+  const [locLoai, setLocLoai] = useState('')
+  const [trang, setTrang] = useState(0)
+
+  const rows = [
+    ...nhom.vattu.map(v => ({ loai: 'vattu', key: 'vt' + v.ten, ten: v.ten, soDong: v.items.length, hoaDon: v.items.map(i => i.shdon) })),
+    ...nhom.doituong.map(d => ({ loai: 'doituong', key: 'dt' + (d.mst || d.ten), ten: d.ten, mst: d.mst, soDong: d.items.length, hoaDon: d.items.map(i => i.shdon) })),
+    ...nhom.khac.flatMap(k => k.items.map(it => ({
+      loai: 'khac', key: 'kh' + k.ma + it.dongId, ten: `${LOI_LABEL[k.ma] || k.ma} — ${it.nbten}`,
+      soDong: 1, hoaDon: [it.shdon], dongId: it.dongId, maLoi: k.ma,
+    }))),
+  ]
+
+  const qkd = boDauTim(q)
+  const loc = rows.filter(r => (!locLoai || r.loai === locLoai) && (!qkd || boDauTim(r.ten).includes(qkd)))
+  const trangToi = Math.max(0, Math.ceil(loc.length / TRANG) - 1)
+  const trangHt = Math.min(trang, trangToi)
+  const hien = loc.slice(trangHt * TRANG, trangHt * TRANG + TRANG)
+
+  if (!rows.length) return null
 
   return (
     <div>
-      {nhom.vattu.map(v => (
-        <div key={'vt' + v.ten} className={'loi-nhom' + (moNhom === 'vt' + v.ten ? ' mo' : '')}>
-          <div className="loi-hd" onClick={() => setMoNhom(moNhom === 'vt' + v.ten ? null : 'vt' + v.ten)}>
-            <span className="dem">{v.items.length}</span>
-            <span className="ten">Vật tư <b>"{v.ten}"</b> chưa có trong danh mục</span>
-            <span className="caret" />
-          </div>
-          {moNhom === 'vt' + v.ten && (
-            <div className="loi-body">
-              <div className="hint" style={{ marginBottom: 8 }}>Xuất hiện ở hóa đơn: {v.items.map(i => i.shdon).join(', ')}. Gõ tên/mã đúng để tìm trong danh mục — chọn 1 lần, áp cho mọi dòng cùng tên:</div>
-              <GoiYInput loai="vattu" placeholder="Gõ tên hoặc mã vật tư…" onChon={item => apDungVatTu(v.ten, item)} />
-            </div>
-          )}
+      <div className="grid4" style={{ marginBottom: 12 }}>
+        <div style={{ gridColumn: 'span 2' }}>
+          <input className="inp" placeholder="Tìm nhanh theo tên vật tư / đối tượng…" value={q}
+            onChange={e => { setQ(e.target.value); setTrang(0) }} />
         </div>
-      ))}
-      {nhom.doituong.map(d => (
-        <div key={'dt' + (d.mst || d.ten)} className={'loi-nhom' + (moNhom === 'dt' + (d.mst || d.ten) ? ' mo' : '')}>
-          <div className="loi-hd" onClick={() => setMoNhom(moNhom === 'dt' + (d.mst || d.ten) ? null : 'dt' + (d.mst || d.ten))}>
-            <span className="dem">{d.items.length}</span>
-            <span className="ten">NCC <b>{d.ten}</b>{d.mst ? ` (MST ${d.mst})` : ''} chưa có mã đối tượng</span>
-            <span className="caret" />
-          </div>
-          {moNhom === 'dt' + (d.mst || d.ten) && (
-            <div className="loi-body">
-              <div className="hint" style={{ marginBottom: 8 }}>Hóa đơn: {d.items.map(i => i.shdon).join(', ')}. Gõ tên/mã đúng để tìm trong danh mục:</div>
-              <GoiYInput loai="doituong" placeholder="Gõ tên hoặc mã đối tượng…" onChon={item => apDungDoiTuong(d.mst, d.ten, item)} />
-            </div>
-          )}
+        <div style={{ gridColumn: 'span 2', display: 'flex', gap: 6 }}>
+          {LOAI_LOI_TAB.map(t => (
+            <button key={t.v} className={'subtab-btn' + (locLoai === t.v ? ' on' : '')}
+              onClick={() => { setLocLoai(t.v); setTrang(0) }}>{t.label}
+              {t.v && <span style={{ marginLeft: 5, opacity: .7 }}>({rows.filter(r => r.loai === t.v).length})</span>}
+            </button>
+          ))}
         </div>
-      ))}
-      {nhom.khac.map(k => (
-        <div key={'kh' + k.ma} className={'loi-nhom' + (moNhom === 'kh' + k.ma ? ' mo' : '')}>
-          <div className="loi-hd" onClick={() => setMoNhom(moNhom === 'kh' + k.ma ? null : 'kh' + k.ma)}>
-            <span className="dem">{k.items.length}</span>
-            <span className="ten">{LOI_LABEL[k.ma] || k.ma}</span>
-            <span className="caret" />
-          </div>
-          {moNhom === 'kh' + k.ma && (
-            <div className="loi-body">
-              {k.items.map(it => (
-                <div key={it.dongId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
-                  <span style={{ flex: 1, fontSize: 12.5 }}>{it.nbten} · HĐ {it.shdon}</span>
-                  <button className="btn-ghost btn-mini" onClick={() => boQua(it.dongId, k.ma)} disabled={dangLuu}>Đã kiểm tra, vẫn xuất</button>
-                </div>
-              ))}
-            </div>
-          )}
+      </div>
+
+      <div className="hint" style={{ marginBottom: 8 }}>
+        Hiện {hien.length}/{loc.length} dòng lỗi{qkd || locLoai ? ' (đã lọc)' : ''} · mỗi dòng xử lý xong sẽ tự biến mất khỏi danh sách.
+      </div>
+
+      <div className="tbl-wrap">
+        <table className="tbl">
+          <thead><tr><th style={{ width: 90 }}>Loại</th><th className="left">Tên</th><th style={{ width: 70 }}>Số dòng</th><th className="left">Hóa đơn</th><th className="left">Xử lý</th></tr></thead>
+          <tbody>
+            {hien.map(row => <DongRaLoi key={row.key} row={row} banId={banId} onReload={onReload} />)}
+          </tbody>
+        </table>
+      </div>
+
+      {trangToi > 0 && (
+        <div className="pager">
+          <button className="btn-ghost btn-mini" disabled={trangHt === 0} onClick={() => setTrang(trangHt - 1)}>← Trước</button>
+          <span>Trang {trangHt + 1}/{trangToi + 1}</span>
+          <button className="btn-ghost btn-mini" disabled={trangHt >= trangToi} onClick={() => setTrang(trangHt + 1)}>Sau →</button>
         </div>
-      ))}
+      )}
     </div>
   )
 }
