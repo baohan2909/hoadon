@@ -263,71 +263,165 @@ const READONLY_FIELDS = new Set(['so_phieu'])
 const LOI_THEO_TRUONG_DAU = { ma_doituong: 'THIEU_MA_DOITUONG' }
 const LOI_THEO_TRUONG_CT = { ma_bravo: 'THIEU_MA_VATTU' }
 
-function OBangTemplate({ cols, rows, onSua, loiCuaDong, loiTheoTruong }) {
+const TRANG_BANG = 100
+// Cột cho phép sửa hàng loạt (khớp whitelist phía DB)
+const COT_SUA_LOAT_DAU = [
+  { v: 'ma_gd', label: 'Mã giao dịch' }, { v: 'dk_co', label: 'Tk có' },
+  { v: 'dk_no', label: 'Tk nợ' }, { v: 'loai_thue', label: 'Loại thuế' },
+  { v: 'nhan_vien', label: 'Nhân viên' }, { v: 'bo_phan', label: 'Bộ phận' },
+]
+const COT_SUA_LOAT_CT = [
+  { v: 'dk_no', label: 'Tk nợ' }, { v: 'dk_kho', label: 'Mã kho' }, { v: 'dvt', label: 'Đvt' },
+]
+
+function OBangTemplate({ cols, rows, onSua, loiCuaDong, loiTheoTruong, bang, banId, onReload }) {
   const [q, setQ] = useState('')
-  const [sort, setSort] = useState(null)   // {k, d}
+  const [locCot, setLocCot] = useState({})     // {nguon: text}
+  const [chiLoi, setChiLoi] = useState(false)
+  const [sort, setSort] = useState(null)
+  const [trang, setTrang] = useState(0)
+  const [chon, setChon] = useState(new Set())
+  const [loatCot, setLoatCot] = useState('')
+  const [loatGT, setLoatGT] = useState('')
+  const [dangLoat, setDangLoat] = useState(false)
 
   const qkd = boDauTim(q)
-  let hien = qkd ? rows.filter(r => cols.some(c => boDauTim(String(r[c.nguon] ?? '')).includes(qkd))) : rows
+  let loc = rows.filter(r => {
+    if (chiLoi && loiCuaDong(r).length === 0) return false
+    if (qkd && !cols.some(c => boDauTim(String(r[c.nguon] ?? '')).includes(qkd))) return false
+    for (const [k, v] of Object.entries(locCot)) {
+      if (v && !boDauTim(String(r[k] ?? '')).includes(boDauTim(v))) return false
+    }
+    return true
+  })
   if (sort) {
     const { k, d } = sort
     const soCot = SO_FIELDS.has(k)
-    hien = [...hien].sort((a, b) => soCot
+    loc = [...loc].sort((a, b) => soCot
       ? d * ((Number(a[k]) || 0) - (Number(b[k]) || 0))
       : d * String(a[k] ?? '').localeCompare(String(b[k] ?? ''), 'vi'))
   }
-  function doiSort(k) {
-    setSort(s => (s && s.k === k) ? (s.d === 1 ? { k, d: -1 } : null) : { k, d: 1 })
+  const trangToi = Math.max(0, Math.ceil(loc.length / TRANG_BANG) - 1)
+  const trangHt = Math.min(trang, trangToi)
+  const hien = loc.slice(trangHt * TRANG_BANG, trangHt * TRANG_BANG + TRANG_BANG)
+
+  function doiSort(k) { setSort(s => (s && s.k === k) ? (s.d === 1 ? { k, d: -1 } : null) : { k, d: 1 }) }
+  function toggleChon(id) { const s = new Set(chon); s.has(id) ? s.delete(id) : s.add(id); setChon(s) }
+  function chonTrangNay() {
+    const du = hien.every(r => chon.has(r.id))
+    const s = new Set(chon); for (const r of hien) du ? s.delete(r.id) : s.add(r.id); setChon(s)
   }
+
+  async function ápLoat() {
+    if (!loatCot) return
+    const ids = chon.size ? [...chon] : null
+    const soDong = chon.size || loc.length
+    if (!confirm(`Đặt "${loatCot}" = "${loatGT}" cho ${chon.size ? `${chon.size} dòng đã chọn` : `TẤT CẢ ${loc.length} dòng`}?`)) return
+    setDangLoat(true)
+    const r = await data.banSuaLoat({ ban_id: banId, bang, cot: loatCot, gia_tri: loatGT, ids })
+    setDangLoat(false)
+    if (!r?.ok) { alert(r?.loi || 'Sửa hàng loạt lỗi'); return }
+    setChon(new Set()); setLoatGT(''); onReload()
+  }
+
+  // Xuất đúng những gì đang nhìn thấy (sau lọc/sort) ra Excel
+  async function xuatDangXem() {
+    const ExcelJS = (await import('exceljs')).default
+    const wb = new ExcelJS.Workbook()
+    const ws = wb.addWorksheet(bang === 'me' ? 'Đầu phiếu' : 'Chi tiết lưới')
+    ws.addRow(cols.map(c => c.ten_ky_thuat)); ws.addRow(cols.map(c => c.ten_viet || ''))
+    for (const r of loc) ws.addRow(cols.map(c => r[c.nguon] ?? ''))
+    const h1 = ws.getRow(1); h1.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+    h1.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF14213A' } } })
+    cols.forEach((c, i) => ws.getColumn(i + 1).width = Math.max((c.ten_viet || '').length + 2, 12))
+    ws.views = [{ state: 'frozen', ySplit: 2 }]
+    const buf = await wb.xlsx.writeBuffer()
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+    a.download = `${bang === 'me' ? 'DauPhieu' : 'ChiTietLuoi'}-dangxem.xlsx`; a.click(); URL.revokeObjectURL(a.href)
+  }
+
+  const coLocCot = Object.values(locCot).some(Boolean)
+  const cotLoat = bang === 'me' ? COT_SUA_LOAT_DAU : COT_SUA_LOAT_CT
 
   return (
     <div>
-      <input className="inp" style={{ marginBottom: 8, maxWidth: 320 }} placeholder="Tìm nhanh trong bảng…"
-        value={q} onChange={e => setQ(e.target.value)} />
+      <div className="bang-cong-cu">
+        <input className="inp" style={{ maxWidth: 260 }} placeholder="Tìm nhanh toàn bảng…"
+          value={q} onChange={e => { setQ(e.target.value); setTrang(0) }} />
+        <button className={'subtab-btn' + (chiLoi ? ' on' : '')} onClick={() => { setChiLoi(v => !v); setTrang(0) }}>
+          Chỉ dòng lỗi</button>
+        {(q || coLocCot || chiLoi) && (
+          <button className="btn-ghost btn-mini" onClick={() => { setQ(''); setLocCot({}); setChiLoi(false); setTrang(0) }}>Xóa lọc</button>
+        )}
+        <div style={{ flex: 1 }} />
+        <span className="hint">{loc.length}/{rows.length} dòng{chon.size ? ` · chọn ${chon.size}` : ''}</span>
+        <button className="btn-ghost btn-mini" onClick={xuatDangXem}>Xuất Excel</button>
+      </div>
+
+      <div className="bang-cong-cu">
+        <span className="hint" style={{ fontWeight: 600 }}>Sửa hàng loạt:</span>
+        <Sel value={loatCot} onChange={setLoatCot} options={[{ v: '', label: 'Chọn cột…' }, ...cotLoat]} />
+        <input className="inp" style={{ maxWidth: 160 }} placeholder="Giá trị mới…" value={loatGT} onChange={e => setLoatGT(e.target.value)} />
+        <button className="btn-ai btn-mini" onClick={ápLoat} disabled={!loatCot || dangLoat}>
+          {dangLoat ? <Spin /> : `Áp cho ${chon.size ? chon.size + ' dòng chọn' : 'tất cả đang lọc'}`}</button>
+      </div>
+
       <div className="tbl-wrap tbl-wrap-template">
         <table className="tbl tbl-template">
           <thead>
-            <tr className="hd-ky-thuat">{cols.map((c, i) => <th key={c.ten_ky_thuat} className={i === 0 ? 'sticky-col' : ''}>{c.ten_ky_thuat}</th>)}</tr>
-            <tr className="hd-viet">{cols.map((c, i) => (
-              <th key={c.ten_ky_thuat + 'v'} className={'sortable' + (i === 0 ? ' sticky-col' : '')} onClick={() => doiSort(c.nguon)}>
-                {c.ten_viet}{sort?.k === c.nguon ? (sort.d === 1 ? ' ▲' : ' ▼') : ''}
-              </th>
-            ))}</tr>
+            <tr className="hd-ky-thuat">
+              <th className="sticky-col col-tick"><input type="checkbox" checked={hien.length > 0 && hien.every(r => chon.has(r.id))} onChange={chonTrangNay} /></th>
+              {cols.map(c => <th key={c.ten_ky_thuat}>{c.ten_ky_thuat}</th>)}
+            </tr>
+            <tr className="hd-viet">
+              <th className="sticky-col col-tick" />
+              {cols.map(c => (
+                <th key={c.ten_ky_thuat + 'v'} className="sortable" onClick={() => doiSort(c.nguon)}>
+                  {c.ten_viet}{sort?.k === c.nguon ? (sort.d === 1 ? ' ▲' : ' ▼') : ''}
+                </th>
+              ))}
+            </tr>
+            <tr className="hd-loc">
+              <th className="sticky-col col-tick" />
+              {cols.map(c => (
+                <th key={c.ten_ky_thuat + 'f'}>
+                  <input className="loc-inp" placeholder="lọc…" value={locCot[c.nguon] || ''}
+                    onChange={e => { setLocCot({ ...locCot, [c.nguon]: e.target.value }); setTrang(0) }} />
+                </th>
+              ))}
+            </tr>
           </thead>
           <tbody>
             {hien.map(row => {
               const loi = loiCuaDong(row)
-              const trClass = loi.length ? 'dong-loi' : ''
               return (
-                <tr key={row.id} className={trClass}>
-                  {cols.map((c, i) => {
+                <tr key={row.id} className={loi.length ? 'dong-loi' : ''}>
+                  <td className="sticky-col col-tick">
+                    <input type="checkbox" checked={chon.has(row.id)} onChange={() => toggleChon(row.id)} />
+                  </td>
+                  {cols.map(c => {
                     const val = row[c.nguon]
                     const soCot = SO_FIELDS.has(c.nguon)
                     const oLoi = loiTheoTruong[c.nguon] && loi.includes(loiTheoTruong[c.nguon])
-                    const cls = (i === 0 ? 'sticky-col ' : '') + (oLoi ? 'o-loi-dam ' : '') + (row.sua_tay ? 'sua-tay' : '')
+                    const cls = (oLoi ? 'o-loi-dam ' : '') + (row.sua_tay ? 'sua-tay' : '')
 
-                    if (READONLY_FIELDS.has(c.nguon)) {
-                      return <td key={c.nguon} className={'o-readonly ' + cls}>{val}</td>
-                    }
-                    if (c.nguon === 'ma_doituong') {
-                      return (
-                        <td key={c.nguon} className={cls}>
-                          <ComboDanhMuc loai="doituong" value={val} placeholder="Chọn đối tượng…"
-                            onChon={g => onSua(row.id, { ma_doituong: g.ma, dia_chi: g.dia_chi })} />
-                        </td>
-                      )
-                    }
-                    if (c.nguon === 'ma_bravo') {
-                      return (
-                        <td key={c.nguon} className={cls}>
-                          <ComboDanhMuc loai="vattu" value={val} placeholder="Chọn vật tư…"
-                            onChon={g => onSua(row.id, { ma_bravo: g.ma, dvt: g.dvt, dk_no: g.tk, dk_kho: g.kho })} />
-                        </td>
-                      )
-                    }
-                    if (c.nguon === 'ma_gd') {
-                      return <td key={c.nguon} className={cls}><Sel value={val || ''} onChange={v => onSua(row.id, { ma_gd: v })} options={MA_GD_OPTS} /></td>
-                    }
+                    if (READONLY_FIELDS.has(c.nguon)) return <td key={c.nguon} className={'o-readonly ' + cls}>{val}</td>
+                    if (c.nguon === 'ma_doituong') return (
+                      <td key={c.nguon} className={cls}>
+                        <ComboDanhMuc loai="doituong" value={val} placeholder="Chọn đối tượng…"
+                          onChon={g => onSua(row.id, { ma_doituong: g.ma, dia_chi: g.dia_chi })} />
+                      </td>
+                    )
+                    if (c.nguon === 'ma_bravo') return (
+                      <td key={c.nguon} className={cls}>
+                        <ComboDanhMuc loai="vattu" value={val} placeholder="Chọn vật tư…"
+                          onChon={g => onSua(row.id, { ma_bravo: g.ma, dvt: g.dvt, dk_no: g.tk, dk_kho: g.kho })} />
+                      </td>
+                    )
+                    if (c.nguon === 'ma_gd') return (
+                      <td key={c.nguon} className={cls}><Sel value={val || ''} onChange={v => onSua(row.id, { ma_gd: v })} options={MA_GD_OPTS} /></td>
+                    )
                     return (
                       <td key={c.nguon} className={cls}>
                         <input key={c.nguon + '-' + val} className="tbl-inp" style={{ textAlign: soCot ? 'right' : 'left', fontFamily: soCot ? 'var(--mono)' : 'inherit' }}
@@ -339,9 +433,68 @@ function OBangTemplate({ cols, rows, onSua, loiCuaDong, loiTheoTruong }) {
                 </tr>
               )
             })}
+            {hien.length === 0 && <tr><td colSpan={cols.length + 1} style={{ padding: 20, textAlign: 'center', color: 'var(--ink2)' }}>Không có dòng nào khớp bộ lọc.</td></tr>}
           </tbody>
         </table>
       </div>
+
+      {trangToi > 0 && (
+        <div className="pager">
+          <button className="btn-ghost btn-mini" disabled={trangHt === 0} onClick={() => setTrang(trangHt - 1)}>← Trước</button>
+          <span>Trang {trangHt + 1}/{trangToi + 1}</span>
+          <button className="btn-ghost btn-mini" disabled={trangHt >= trangToi} onClick={() => setTrang(trangHt + 1)}>Sau →</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ══════════════════ Thống kê nhanh trong bàn — nhìn tổng quan, không phải bới tay ══════════════════
+function TabThongKe({ banId }) {
+  const [rows, setRows] = useState([])
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    data.banThongKe(banId).then(r => { setRows(r?.rows || []); setLoading(false) })
+  }, [banId])
+
+  if (loading) return <div className="center-pad"><Spin /></div>
+  const nhom = (k) => rows.filter(r => r.nhom === k)
+  const ncc = [...nhom('ncc')].sort((a, b) => Number(b.tien) - Number(a.tien))
+  const tongTien = ncc.reduce((s, r) => s + Number(r.tien || 0), 0)
+
+  const Khoi = ({ tieu_de, ds, hienTien = true, thanh = false }) => (
+    <div style={{ marginBottom: 16 }}>
+      <div className="card-t">{tieu_de}</div>
+      {ds.length === 0 ? <div className="hint">Không có dữ liệu.</div> : (
+        <div className="tbl-wrap">
+          <table className="tbl">
+            <thead><tr><th className="left">Tên</th><th>Số tờ</th>{hienTien && <th className="money">Tiền</th>}{thanh && <th className="left">Tỷ trọng</th>}</tr></thead>
+            <tbody>
+              {ds.map((r, i) => (
+                <tr key={i}>
+                  <td className="left">{LOI_LABEL[r.nhan] || r.nhan || '(trống)'}</td>
+                  <td>{r.so_to}</td>
+                  {hienTien && <td className="money">{money(r.tien)}</td>}
+                  {thanh && (
+                    <td className="left" style={{ minWidth: 140 }}>
+                      <div className="tk-bar"><div className="tk-fill" style={{ width: `${tongTien ? Math.round(Number(r.tien) / tongTien * 100) : 0}%` }} /></div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+
+  return (
+    <div>
+      <Khoi tieu_de="Theo loại phiếu" ds={nhom('loai_phieu')} />
+      <Khoi tieu_de="Theo loại thuế" ds={nhom('thue')} />
+      <Khoi tieu_de={`Nhà cung cấp (${ncc.length}) — xếp theo tiền`} ds={ncc.slice(0, 30)} thanh />
+      <Khoi tieu_de="Theo mã lỗi còn tồn" ds={nhom('loi')} hienTien={false} />
     </div>
   )
 }
@@ -367,8 +520,8 @@ function BangXemTruoc({ dong, ct, cauhinh, banId, onReload }) {
         <button className={'subtab-btn' + (tab === 'ct' ? ' on' : '')} onClick={() => setTab('ct')}>Chi tiết lưới ({ct.length})</button>
       </div>
       <div className="hint" style={{ marginBottom: 8 }}>Đủ {tab === 'dau' ? colsMe.length : colsCon.length} cột đúng như file sẽ xuất — kéo ngang để xem hết, bấm vào ô để sửa trực tiếp.</div>
-      {tab === 'dau' && <OBangTemplate cols={colsMe} rows={dong} onSua={suaDong} loiCuaDong={r => r.loi_gop || r.loi || []} loiTheoTruong={LOI_THEO_TRUONG_DAU} />}
-      {tab === 'ct' && <OBangTemplate cols={colsCon} rows={ct} onSua={suaCt} loiCuaDong={r => r.loi || []} loiTheoTruong={LOI_THEO_TRUONG_CT} />}
+      {tab === 'dau' && <OBangTemplate cols={colsMe} rows={dong} onSua={suaDong} loiCuaDong={r => r.loi_gop || r.loi || []} loiTheoTruong={LOI_THEO_TRUONG_DAU} bang="me" banId={banId} onReload={onReload} />}
+      {tab === 'ct' && <OBangTemplate cols={colsCon} rows={ct} onSua={suaCt} loiCuaDong={r => r.loi || []} loiTheoTruong={LOI_THEO_TRUONG_CT} bang="ct" banId={banId} onReload={onReload} />}
     </div>
   )
 }
@@ -514,11 +667,13 @@ function ChiTietBan({ banId, onDong }) {
               <button className={'subtab-btn' + (xem === 'loi' ? ' on' : '')} onClick={() => setCheDoXem('loi')}>
                 Rà lỗi {coLoi ? `(${ban.tong_loi})` : ''}</button>
               <button className={'subtab-btn' + (xem === 'full' ? ' on' : '')} onClick={() => setCheDoXem('full')}>Xem đầy đủ</button>
+              <button className={'subtab-btn' + (xem === 'tk' ? ' on' : '')} onClick={() => setCheDoXem('tk')}>Thống kê</button>
             </div>
             {xem === 'loi' && (coLoi
               ? <KhoiLoi nhom={nhom} banId={banId} onReload={tai} />
               : <div className="hint" style={{ color: 'var(--green)' }}>✓ Đã hết lỗi, bàn sẵn sàng xuất.</div>)}
             {xem === 'full' && <BangXemTruoc dong={dong} ct={ct} cauhinh={cauhinh} banId={banId} onReload={tai} />}
+            {xem === 'tk' && <TabThongKe banId={banId} />}
           </div>
         )
       })()}

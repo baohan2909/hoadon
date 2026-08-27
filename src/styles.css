@@ -394,3 +394,16 @@ td.sua-tay::after{content:"";position:absolute;top:3px;right:3px;width:5px;heigh
 .tbl-template tbody tr.dong-loi .sticky-col{background:#FDF1F3}
 /* Ô CHÍNH XÁC gây lỗi — đậm hơn nền dòng để biết ngay cần sửa ô nào */
 .tbl-template td.o-loi-dam{background:#F6C3CD !important}
+
+/* ══════ Bàn làm việc v0.90: thanh công cụ, lọc theo cột, cột tick, thống kê ══════ */
+.bang-cong-cu{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.tbl-template thead tr.hd-loc th{background:#F7F5F1;padding:3px 4px;border-right:1px solid var(--line);border-bottom:2px solid var(--line)}
+.loc-inp{width:100%;min-width:70px;height:24px;border:1px solid var(--line);border-radius:5px;padding:0 6px;font-size:11px;font-family:inherit;background:#fff;color:var(--ink);outline:none}
+.loc-inp:focus{border-color:var(--teal);box-shadow:0 0 0 2px rgba(63,182,168,.15)}
+.loc-inp::placeholder{color:#B9BDC6;font-style:italic}
+.tbl-template .col-tick{width:34px;min-width:34px;text-align:center;padding:2px}
+.tbl-template thead .col-tick{background:#14213A}
+.tbl-template thead tr.hd-viet .col-tick,.tbl-template thead tr.hd-loc .col-tick{background:#EAF6F4}
+/* Thanh tỷ trọng trong Thống kê */
+.tk-bar{height:9px;background:#EAEEF0;border-radius:6px;overflow:hidden;min-width:100px}
+.tk-fill{height:100%;background:var(--grad);border-radius:6px}

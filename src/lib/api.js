@@ -117,6 +117,8 @@ export const data = {
   banLog: (ban_id) => callFn(FN_DATA, { action: 'ban_log', ban_id }),
   baoCaoThang: (ky) => callFn(FN_DATA, { action: 'bao_cao_thang', ky }),
   banBoQuaLoi: (q) => callFn(FN_DATA, { action: 'ban_bo_qua_loi', ...q }),
+  banSuaLoat: (q) => callFn(FN_DATA, { action: 'ban_sua_loat', ...q }),
+  banThongKe: (ban_id) => callFn(FN_DATA, { action: 'ban_thong_ke', ban_id }),
 }
 
 // ---- Trợ lý AI ----
