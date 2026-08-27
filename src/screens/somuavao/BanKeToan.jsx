@@ -212,14 +212,56 @@ function KhoiLoi({ nhom, banId, onReload }) {
   )
 }
 
-// ══════════════════ Bảng xem trước — 2 sub-tab, sửa ô trực tiếp ══════════════════
-function BangXemTruoc({ dong, ct, banId, onReload }) {
-  const [tab, setTab] = useState('dau')
-  const ctTheoDong = {}; for (const c of ct) (ctTheoDong[c.dong_id] ||= []).push(c)
-  const dongBang = {}; for (const d of dong) dongBang[d.id] = d
+// ══════════════════ Bảng xem trước — Y CHANG file mẫu Bravo, đủ mọi cột, sửa tại ô ══════════════════
+const SO_FIELDS = new Set(['sluong', 'dgia', 'thtien'])
+const READONLY_FIELDS = new Set(['so_phieu'])
 
-  async function suaDong(id, field, value) { await data.banSuaDong({ ban_id: banId, id, patch: { [field]: value } }); onReload() }
-  async function suaCt(id, field, value) { await data.banSuaCt({ ban_id: banId, id, patch: { [field]: value } }); onReload() }
+function OBangTemplate({ cols, rows, onSua, isLoiRow }) {
+  return (
+    <div className="tbl-wrap tbl-wrap-template">
+      <table className="tbl tbl-template">
+        <thead>
+          <tr className="hd-ky-thuat">{cols.map(c => <th key={c.ten_ky_thuat}>{c.ten_ky_thuat}</th>)}</tr>
+          <tr className="hd-viet">{cols.map(c => <th key={c.ten_ky_thuat + 'v'}>{c.ten_viet}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={row.id} className={isLoiRow(row) ? 'dong-loi' : ''}>
+              {cols.map(c => {
+                const val = row[c.nguon]
+                const soCot = SO_FIELDS.has(c.nguon)
+                if (READONLY_FIELDS.has(c.nguon)) {
+                  return <td key={c.nguon} className="o-readonly">{val}</td>
+                }
+                return (
+                  <td key={c.nguon} className={row.sua_tay ? 'sua-tay' : ''}>
+                    <input key={c.nguon + '-' + val} className="tbl-inp" style={{ textAlign: soCot ? 'right' : 'left', fontFamily: soCot ? 'var(--mono)' : 'inherit' }}
+                      defaultValue={val ?? ''}
+                      onBlur={e => { const nv = e.target.value; if (nv !== String(val ?? '')) onSua(row.id, c.nguon, nv) }} />
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function BangXemTruoc({ dong, ct, cauhinh, banId, onReload }) {
+  const [tab, setTab] = useState('dau')
+  const colsMe = cauhinh.filter(c => c.bang === 'me').sort((a, b) => a.thu_tu - b.thu_tu)
+  const colsCon = cauhinh.filter(c => c.bang === 'con').sort((a, b) => a.thu_tu - b.thu_tu)
+
+  async function suaDong(id, field, value) {
+    const v = SO_FIELDS.has(field) ? Number(value) || 0 : value
+    await data.banSuaDong({ ban_id: banId, id, patch: { [field]: v } }); onReload()
+  }
+  async function suaCt(id, field, value) {
+    const v = SO_FIELDS.has(field) ? Number(value) || 0 : value
+    await data.banSuaCt({ ban_id: banId, id, patch: { [field]: v } }); onReload()
+  }
 
   return (
     <div>
@@ -227,73 +269,9 @@ function BangXemTruoc({ dong, ct, banId, onReload }) {
         <button className={'subtab-btn' + (tab === 'dau' ? ' on' : '')} onClick={() => setTab('dau')}>Đầu phiếu ({dong.length})</button>
         <button className={'subtab-btn' + (tab === 'ct' ? ' on' : '')} onClick={() => setTab('ct')}>Chi tiết lưới ({ct.length})</button>
       </div>
-      {tab === 'dau' && (
-        <div className="tbl-wrap">
-          <table className="tbl">
-            <thead><tr>
-              <th>Số CT</th><th className="left">Nhà cung cấp</th><th>Mã ĐT</th><th>Số HĐ</th>
-              <th className="left">Diễn giải</th><th>Tk Nợ</th><th>Tk Có</th><th>Loại thuế</th><th>Tiền</th><th>Trạng thái</th>
-            </tr></thead>
-            <tbody>
-              {dong.map(d => {
-                const loiGop = d.loi_gop || d.loi || []
-                return (
-                  <tr key={d.id} className={loiGop.length ? 'dong-loi' : ''}>
-                    <td style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>{d.so_phieu}</td>
-                    <td className="left">{d.nbten}<div style={{ fontSize: 10.5, color: 'var(--ink2)' }}>{d.nbmst}</div></td>
-                    <td className={d.sua_tay && d.ma_doituong ? 'sua-tay' : ''}>
-                      <input className="tbl-inp" style={{ textAlign: 'center' }} defaultValue={d.ma_doituong || ''}
-                        onBlur={e => e.target.value !== (d.ma_doituong || '') && suaDong(d.id, 'ma_doituong', e.target.value)} />
-                    </td>
-                    <td>{d.shdon}</td>
-                    <td className="left"><input className="tbl-inp" defaultValue={d.dien_giai || ''}
-                      onBlur={e => e.target.value !== (d.dien_giai || '') && suaDong(d.id, 'dien_giai', e.target.value)} /></td>
-                    <td><input className="tbl-inp" style={{ textAlign: 'center', fontFamily: 'var(--mono)' }} defaultValue={d.dk_no || ''}
-                      onBlur={e => e.target.value !== (d.dk_no || '') && suaDong(d.id, 'dk_no', e.target.value)} /></td>
-                    <td style={{ fontFamily: 'var(--mono)' }}>{d.dk_co}</td>
-                    <td style={{ fontFamily: 'var(--mono)' }}>{d.loai_thue}</td>
-                    <td className="money">{money(d.tgtcthue)}</td>
-                    <td>{loiGop.length
-                      ? <span style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-start' }}>
-                          {loiGop.map(l => <span key={l} style={{ fontSize: 10, color: 'var(--red)', whiteSpace: 'nowrap' }}><span className="loi-badge" />{LOI_LABEL[l] || l}</span>)}
-                        </span>
-                      : <span style={{ color: 'var(--green)' }}>✓ Sạch</span>}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {tab === 'ct' && (
-        <div className="tbl-wrap">
-          <table className="tbl">
-            <thead><tr><th>Số CT</th><th>Mã hàng</th><th className="left">Tên hàng</th><th>ĐVT</th><th>Tk Nợ</th><th>Kho</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th><th>Trạng thái</th></tr></thead>
-            <tbody>
-              {ct.map(c => {
-                const coLoi = (c.loi || []).length > 0
-                return (
-                  <tr key={c.id} className={coLoi ? 'dong-loi' : ''}>
-                    <td style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>{dongBang[c.dong_id]?.so_phieu}</td>
-                    <td className={c.sua_tay && c.ma_bravo ? 'sua-tay' : ''}>
-                      <input className="tbl-inp" style={{ textAlign: 'center' }} defaultValue={c.ma_bravo || ''}
-                        onBlur={e => e.target.value !== (c.ma_bravo || '') && suaCt(c.id, 'ma_bravo', e.target.value)} />
-                    </td>
-                    <td className="left">{c.ten_hang}</td>
-                    <td>{c.dvt}</td>
-                    <td style={{ fontFamily: 'var(--mono)' }}>{c.dk_no}</td>
-                    <td>{c.dk_kho}</td>
-                    <td>{c.sluong}</td>
-                    <td className="money">{money(c.dgia)}</td>
-                    <td className="money">{money(c.thtien)}</td>
-                    <td>{coLoi ? <span style={{ fontSize: 10, color: 'var(--red)' }}><span className="loi-badge" />{LOI_LABEL[c.loi[0]] || c.loi[0]}</span> : <span style={{ color: 'var(--green)' }}>✓</span>}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <div className="hint" style={{ marginBottom: 8 }}>Đủ {tab === 'dau' ? colsMe.length : colsCon.length} cột đúng như file sẽ xuất — kéo ngang để xem hết, bấm vào ô để sửa trực tiếp.</div>
+      {tab === 'dau' && <OBangTemplate cols={colsMe} rows={dong} onSua={suaDong} isLoiRow={r => (r.loi_gop || r.loi || []).length > 0} />}
+      {tab === 'ct' && <OBangTemplate cols={colsCon} rows={ct} onSua={suaCt} isLoiRow={r => (r.loi || []).length > 0} />}
     </div>
   )
 }
@@ -440,7 +418,7 @@ function ChiTietBan({ banId, onDong }) {
       {!chuaChay && (
         <div className="card">
           <div className="card-t">Xem trước dữ liệu xuất</div>
-          <BangXemTruoc dong={dong} ct={ct} banId={banId} onReload={tai} />
+          <BangXemTruoc dong={dong} ct={ct} cauhinh={cauhinh} banId={banId} onReload={tai} />
         </div>
       )}
 
@@ -481,11 +459,18 @@ function ChiTietBan({ banId, onDong }) {
 }
 
 // ══════════════════ Danh sách bàn + tạo mới ══════════════════
+const NGUON_LOC_TAB = [
+  { v: 'ca_hai', label: 'Cả hai' },
+  { v: 'thuong', label: 'Chỉ hóa đơn thường' },
+  { v: 'mtt', label: 'Chỉ MTT' },
+]
+
 function DanhSachBan({ onChon }) {
   const [banList, setBanList] = useState([])
   const [kyOptions, setKyOptions] = useState([])
   const [kyChon, setKyChon] = useState([])
   const [ten, setTen] = useState('')
+  const [nguonLoc, setNguonLoc] = useState('ca_hai')
   const [dangTao, setDangTao] = useState(false)
   const [loading, setLoading] = useState(true)
 
@@ -501,7 +486,7 @@ function DanhSachBan({ onChon }) {
   async function tao() {
     if (!kyChon.length) return
     setDangTao(true)
-    const r = await data.banTao({ ky_list: kyChon, ten: ten || undefined })
+    const r = await data.banTao({ ky_list: kyChon, ten: ten || undefined, nguon_loc: nguonLoc })
     setDangTao(false)
     if (r?.ok) onChon(r.ban.id)
   }
@@ -520,6 +505,14 @@ function DanhSachBan({ onChon }) {
           <div><label className="lbl">&nbsp;</label>
             <button className="btn-ai" style={{ width: '100%' }} onClick={tao} disabled={!kyChon.length || dangTao}>
               {dangTao ? <Spin /> : 'Tạo bàn'}</button></div>
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <label className="lbl">Loại hóa đơn mua vào đưa vào bàn</label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {NGUON_LOC_TAB.map(t => (
+              <button key={t.v} className={'subtab-btn' + (nguonLoc === t.v ? ' on' : '')} onClick={() => setNguonLoc(t.v)}>{t.label}</button>
+            ))}
+          </div>
         </div>
       </div>
 

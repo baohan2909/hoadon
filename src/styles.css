@@ -368,3 +368,17 @@ td.sua-tay::after{content:"";position:absolute;top:3px;right:3px;width:5px;heigh
 .loi-row-khac{background:#FDF1F3}
 .loi-row-khac:hover{background:#FBE9EC}
 .dem-loi{display:inline-block;min-width:24px;padding:2px 8px;border-radius:20px;background:var(--magenta);color:#fff;font-family:var(--mono);font-size:11px;font-weight:700;text-align:center}
+
+/* ══════ Bảng xem trước Y CHANG template Bravo (v0.82) ══════ */
+.tbl-wrap-template{overflow-x:auto;max-height:70vh;overflow-y:auto;border-radius:10px;border:1px solid var(--line)}
+.tbl-template{min-width:1500px;border-collapse:separate;border-spacing:0}
+.tbl-template thead{position:sticky;top:0;z-index:3}
+.tbl-template thead tr.hd-ky-thuat th{background:#14213A;color:#fff;font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.3px;padding:9px 10px;white-space:nowrap;text-align:left;border-right:1px solid rgba(255,255,255,.08)}
+.tbl-template thead tr.hd-viet th{background:#EAF6F4;color:var(--teal-deep);font-size:10.5px;font-weight:600;font-style:italic;padding:5px 10px;white-space:nowrap;text-align:left;border-right:1px solid #DCEEEC;border-bottom:2px solid var(--teal)}
+.tbl-template tbody td{padding:1px 4px;white-space:nowrap;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.tbl-template tbody tr:nth-child(even){background:#FAFAF8}
+.tbl-template tbody tr:hover{background:#F3FAF9}
+.tbl-template tbody tr.dong-loi{background:#FDF1F3 !important}
+.tbl-template tbody tr.dong-loi:hover{background:#FBE9EC !important}
+.tbl-template .tbl-inp{min-width:90px}
+.tbl-template .o-readonly{font-family:var(--mono);font-size:11px;color:var(--ink2);padding:6px 10px;background:#F5F4F0}
