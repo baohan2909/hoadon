@@ -1,0 +1,23 @@
+# dependencies & build
+node_modules
+dist
+dist-ssr
+*.local
+
+# KHÔNG BAO GIỜ commit thông tin nhạy cảm / tài liệu nội bộ lên GitHub public
+.env
+.env.*
+*.secret
+secrets*
+# tài liệu cấu trúc / bàn giao — lưu riêng ngoài repo
+NS-INVOICE-CAU-TRUC*
+*cau-truc*
+*CAU-TRUC*
+ban-giao*
+/docs-noi-bo/
+
+# editor / OS
+.vscode
+.idea
+.DS_Store
+*.log
