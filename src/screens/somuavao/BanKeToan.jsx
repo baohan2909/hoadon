@@ -290,7 +290,7 @@ function ChiTietBan({ banId, onDong }) {
     setDangChay(true); setMsg('')
     const r = await data.banChay(banId)
     setDangChay(false)
-    if (!r?.ok) { setMsg(r?.loi || 'Chạy máy lỗi'); return }
+    if (!r?.ok) { setMsg((r?.loi || 'Chạy máy lỗi') + (r?.chi_tiet ? ' — ' + r.chi_tiet : '')); return }
     tai()
   }
 
