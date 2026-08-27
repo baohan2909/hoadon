@@ -222,6 +222,21 @@ export default function KhoHoaDon({ session, onExpire }) {
     if (!loi) setTick({})
   }
 
+  // ── Xóa hàng loạt (theo tick đã chọn — kết hợp bộ lọc ngày + Chọn tất cả theo bộ lọc ở trên) ──
+  async function xoaLo() {
+    const ids = Object.keys(tick).map(Number)
+    if (!ids.length) return
+    if (!confirm(`Xóa vĩnh viễn ${ids.length} hóa đơn đã chọn? Không thể hoàn tác.`)) return
+    setLoMsg('Đang xóa…')
+    const r = await data.xoaHoaDon(ids)
+    setLoMsg('')
+    if (!r?.ok) { alert(r?.loi || 'Xóa lỗi'); return }
+    let msg = `Đã xóa ${r.da_xoa} tờ.`
+    if (r.bi_chan > 0) msg += ` ${r.bi_chan} tờ KHÔNG xóa được vì đang nằm trong 1 bàn kế toán (${r.mau_bi_chan || ''}${r.bi_chan > 5 ? '…' : ''}) — mở lại/xóa bàn đó trước nếu vẫn muốn xóa.`
+    alert(msg)
+    setTick({}); tai(page, sort)
+  }
+
   // ── In PDF hàng loạt (1 file nhiều trang) ──
   async function inPdfLo() {
     const ds = Object.values(tick)
@@ -290,6 +305,7 @@ export default function KhoHoaDon({ session, onExpire }) {
           <Chip>Đã chọn <b style={{ margin: '0 4px' }}>{money(soChon)}</b> tờ</Chip>
           <button className="btn-teal" onClick={taiXmlLo} disabled={!!loMsg}>Tải hóa đơn (.zip)</button>
           <button className="btn-primary" onClick={inPdfLo} disabled={!!loMsg}>In PDF hàng loạt</button>
+          <button className="btn-ghost" style={{ color: 'var(--red)', borderColor: 'var(--red)' }} onClick={xoaLo} disabled={!!loMsg}>Xóa đã chọn</button>
           <div style={{ flex: 1 }} />
           <button className="btn-ghost" onClick={() => setTick({})}>Bỏ chọn tất cả</button>
         </div>

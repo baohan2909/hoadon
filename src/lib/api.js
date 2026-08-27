@@ -51,6 +51,7 @@ export const data = {
   stats: (tu, den) => callFn(FN_DATA, { action: 'stats', tu, den }),
   list: (q) => callFn(FN_DATA, { action: 'list', ...q }),
   one: (id) => callFn(FN_DATA, { action: 'one', id }),
+  xoaHoaDon: (ids) => callFn(FN_DATA, { action: 'xoa_hoadon', ids }),
   batches: () => callFn(FN_DATA, { action: 'batches' }),
   accounts: () => callFn(FN_DATA, { action: 'accounts' }),
   nhatKy: (row) => callFn(FN_DATA, { action: 'nhat_ky', ...row }),

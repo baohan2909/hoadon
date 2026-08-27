@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { data } from '../../lib/api'
 import { money, dateVN } from '../../lib/fmt'
-import { Chip, Spin } from '../../lib/ui'
+import { Chip, Spin, Sel } from '../../lib/ui'
 
 // Nhãn tiếng Việt cho từng mã lỗi động cơ phân loại sinh ra
 const LOI_LABEL = {
@@ -213,6 +213,49 @@ function KhoiLoi({ nhom, banId, onReload }) {
 }
 
 // ══════════════════ Bảng xem trước — Y CHANG file mẫu Bravo, đủ mọi cột, sửa tại ô ══════════════════
+// Danh sách mã giao dịch (TransCode) cố định của Bravo — không phải danh mục nạp, chọn từ enum
+const MA_GD_OPTS = [
+  { v: '2100', label: '2100 · Mua trả CK' }, { v: '2101', label: '2101 · Mua công nợ (mặc định)' },
+  { v: '2104', label: '2104 · Nhập khẩu' }, { v: '2105', label: '2105 · Trả tiền mặt' },
+  { v: '2106', label: '2106 · Tạm ứng' }, { v: '2107', label: '2107 · NL hàng bán trả lại' },
+  { v: '2108', label: '2108 · NL gửi bán' }, { v: '2109', label: '2109 · Nhập phế liệu' },
+  { v: '2154', label: '2154 · Nhập thành phẩm' }, { v: '2199', label: '2199 · Khác' },
+]
+
+// Ô CHỌN TỪ DANH MỤC đã nạp (vật tư/đối tượng) — gõ để tìm, chọn thì tự điền các trường liên quan
+function ComboDanhMuc({ loai, value, onChon, placeholder }) {
+  const [q, setQ] = useState(value || '')
+  const [goiY, setGoiY] = useState([])
+  const [open, setOpen] = useState(false)
+  const timer = useRef(null)
+  useEffect(() => { setQ(value || '') }, [value])
+  function onType(v) {
+    setQ(v); clearTimeout(timer.current)
+    if (v.trim().length < 1) { setGoiY([]); setOpen(false); return }
+    timer.current = setTimeout(async () => {
+      const r = await data.banGoiY(loai, v)
+      setGoiY(r?.rows || []); setOpen(true)
+    }, 250)
+  }
+  return (
+    <div className="goi-y-wrap">
+      <input className="tbl-inp" value={q} placeholder={placeholder}
+        onChange={e => onType(e.target.value)}
+        onFocus={() => goiY.length && setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)} />
+      {open && goiY.length > 0 && (
+        <div className="goi-y-pop">
+          {goiY.map((g, i) => (
+            <div key={i} className="goi-y-item" onMouseDown={() => { setQ(g.ma); setOpen(false); onChon(g) }}>
+              <span>{g.ma} — {g.ten}{g.mst ? ` (${g.mst})` : ''}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const SO_FIELDS = new Set(['sluong', 'dgia', 'thtien'])
 const READONLY_FIELDS = new Set(['so_phieu'])
 
@@ -230,14 +273,41 @@ function OBangTemplate({ cols, rows, onSua, isLoiRow }) {
               {cols.map(c => {
                 const val = row[c.nguon]
                 const soCot = SO_FIELDS.has(c.nguon)
+
                 if (READONLY_FIELDS.has(c.nguon)) {
                   return <td key={c.nguon} className="o-readonly">{val}</td>
+                }
+                // Mã đối tượng — CHỌN TỪ danh mục đối tượng đã nạp, tự điền địa chỉ theo
+                if (c.nguon === 'ma_doituong') {
+                  return (
+                    <td key={c.nguon} className={row.sua_tay ? 'sua-tay' : ''}>
+                      <ComboDanhMuc loai="doituong" value={val} placeholder="Chọn đối tượng…"
+                        onChon={g => onSua(row.id, { ma_doituong: g.ma, dia_chi: g.dia_chi })} />
+                    </td>
+                  )
+                }
+                // Mã vật tư — CHỌN TỪ danh mục vật tư đã nạp, tự điền ĐVT/Tk Nợ/Kho theo
+                if (c.nguon === 'ma_bravo') {
+                  return (
+                    <td key={c.nguon} className={row.sua_tay ? 'sua-tay' : ''}>
+                      <ComboDanhMuc loai="vattu" value={val} placeholder="Chọn vật tư…"
+                        onChon={g => onSua(row.id, { ma_bravo: g.ma, dvt: g.dvt, dk_no: g.tk, dk_kho: g.kho })} />
+                    </td>
+                  )
+                }
+                // Mã giao dịch — danh sách cố định Bravo
+                if (c.nguon === 'ma_gd') {
+                  return (
+                    <td key={c.nguon}>
+                      <Sel value={val || ''} onChange={v => onSua(row.id, { ma_gd: v })} options={MA_GD_OPTS} />
+                    </td>
+                  )
                 }
                 return (
                   <td key={c.nguon} className={row.sua_tay ? 'sua-tay' : ''}>
                     <input key={c.nguon + '-' + val} className="tbl-inp" style={{ textAlign: soCot ? 'right' : 'left', fontFamily: soCot ? 'var(--mono)' : 'inherit' }}
                       defaultValue={val ?? ''}
-                      onBlur={e => { const nv = e.target.value; if (nv !== String(val ?? '')) onSua(row.id, c.nguon, nv) }} />
+                      onBlur={e => { const nv = e.target.value; if (nv !== String(val ?? '')) onSua(row.id, { [c.nguon]: nv }) }} />
                   </td>
                 )
               })}
@@ -254,13 +324,13 @@ function BangXemTruoc({ dong, ct, cauhinh, banId, onReload }) {
   const colsMe = cauhinh.filter(c => c.bang === 'me').sort((a, b) => a.thu_tu - b.thu_tu)
   const colsCon = cauhinh.filter(c => c.bang === 'con').sort((a, b) => a.thu_tu - b.thu_tu)
 
-  async function suaDong(id, field, value) {
-    const v = SO_FIELDS.has(field) ? Number(value) || 0 : value
-    await data.banSuaDong({ ban_id: banId, id, patch: { [field]: v } }); onReload()
+  async function suaDong(id, patch) {
+    await data.banSuaDong({ ban_id: banId, id, patch }); onReload()
   }
-  async function suaCt(id, field, value) {
-    const v = SO_FIELDS.has(field) ? Number(value) || 0 : value
-    await data.banSuaCt({ ban_id: banId, id, patch: { [field]: v } }); onReload()
+  async function suaCt(id, patch) {
+    const p2 = { ...patch }
+    for (const k of Object.keys(p2)) if (SO_FIELDS.has(k)) p2[k] = Number(p2[k]) || 0
+    await data.banSuaCt({ ban_id: banId, id, patch: p2 }); onReload()
   }
 
   return (
@@ -288,6 +358,7 @@ function ChiTietBan({ banId, onDong }) {
   const [msg, setMsg] = useState('')
   const [xemLog, setXemLog] = useState(false)
   const [logs, setLogs] = useState([])
+  const [cheDoXem, setCheDoXem] = useState(null)   // null = tự động (còn lỗi→'loi', hết lỗi→'full')
 
   async function tai() {
     setLoading(true)
@@ -408,19 +479,22 @@ function ChiTietBan({ banId, onDong }) {
         </div>
       )}
 
-      {!chuaChay && coLoi && (
-        <div className="card">
-          <div className="card-t">Rà lỗi — {ban.tong_loi} tờ cần bổ sung trước khi xuất</div>
-          <KhoiLoi nhom={nhom} banId={banId} onReload={tai} />
-        </div>
-      )}
-
-      {!chuaChay && (
-        <div className="card">
-          <div className="card-t">Xem trước dữ liệu xuất</div>
-          <BangXemTruoc dong={dong} ct={ct} cauhinh={cauhinh} banId={banId} onReload={tai} />
-        </div>
-      )}
+      {!chuaChay && (() => {
+        const xem = cheDoXem ?? (coLoi ? 'loi' : 'full')
+        return (
+          <div className="card">
+            <div className="subtab" style={{ marginBottom: 12 }}>
+              <button className={'subtab-btn' + (xem === 'loi' ? ' on' : '')} onClick={() => setCheDoXem('loi')}>
+                Rà lỗi {coLoi ? `(${ban.tong_loi})` : ''}</button>
+              <button className={'subtab-btn' + (xem === 'full' ? ' on' : '')} onClick={() => setCheDoXem('full')}>Xem đầy đủ</button>
+            </div>
+            {xem === 'loi' && (coLoi
+              ? <KhoiLoi nhom={nhom} banId={banId} onReload={tai} />
+              : <div className="hint" style={{ color: 'var(--green)' }}>✓ Đã hết lỗi, bàn sẵn sàng xuất.</div>)}
+            {xem === 'full' && <BangXemTruoc dong={dong} ct={ct} cauhinh={cauhinh} banId={banId} onReload={tai} />}
+          </div>
+        )
+      })()}
 
       {!chuaChay && (
         <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -491,6 +565,13 @@ function DanhSachBan({ onChon }) {
     if (r?.ok) onChon(r.ban.id)
   }
 
+  async function xoaBan(b) {
+    if (!confirm(`Xóa bàn "${b.ten}"? Không thể hoàn tác — các hóa đơn quay lại trạng thái chưa xử lý.`)) return
+    const r = await data.banXoa(b.id)
+    if (!r?.ok) { alert(r?.loi || 'Xóa bàn lỗi'); return }
+    tai()
+  }
+
   return (
     <div>
       <div className="card">
@@ -529,6 +610,8 @@ function DanhSachBan({ onChon }) {
             <span className={'ban-trangthai ' + b.trang_thai}>
               {b.trang_thai === 'co_loi' ? `${b.tong_loi} lỗi` : TRANG_THAI_LABEL[b.trang_thai]}
             </span>
+            <button className="btn-ghost btn-mini" style={{ color: 'var(--red)' }}
+              onClick={e => { e.stopPropagation(); xoaBan(b) }}>Xóa</button>
           </div>
         ))}
       </div>
