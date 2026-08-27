@@ -259,62 +259,89 @@ function ComboDanhMuc({ loai, value, onChon, placeholder }) {
 const SO_FIELDS = new Set(['sluong', 'dgia', 'thtien'])
 const READONLY_FIELDS = new Set(['so_phieu'])
 
-function OBangTemplate({ cols, rows, onSua, isLoiRow }) {
-  return (
-    <div className="tbl-wrap tbl-wrap-template">
-      <table className="tbl tbl-template">
-        <thead>
-          <tr className="hd-ky-thuat">{cols.map(c => <th key={c.ten_ky_thuat}>{c.ten_ky_thuat}</th>)}</tr>
-          <tr className="hd-viet">{cols.map(c => <th key={c.ten_ky_thuat + 'v'}>{c.ten_viet}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map(row => (
-            <tr key={row.id} className={isLoiRow(row) ? 'dong-loi' : ''}>
-              {cols.map(c => {
-                const val = row[c.nguon]
-                const soCot = SO_FIELDS.has(c.nguon)
+// Mã lỗi tương ứng với TỪNG Ô (để tô đậm đúng ô gây lỗi, không chỉ tô cả dòng)
+const LOI_THEO_TRUONG_DAU = { ma_doituong: 'THIEU_MA_DOITUONG' }
+const LOI_THEO_TRUONG_CT = { ma_bravo: 'THIEU_MA_VATTU' }
 
-                if (READONLY_FIELDS.has(c.nguon)) {
-                  return <td key={c.nguon} className="o-readonly">{val}</td>
-                }
-                // Mã đối tượng — CHỌN TỪ danh mục đối tượng đã nạp, tự điền địa chỉ theo
-                if (c.nguon === 'ma_doituong') {
-                  return (
-                    <td key={c.nguon} className={row.sua_tay ? 'sua-tay' : ''}>
-                      <ComboDanhMuc loai="doituong" value={val} placeholder="Chọn đối tượng…"
-                        onChon={g => onSua(row.id, { ma_doituong: g.ma, dia_chi: g.dia_chi })} />
-                    </td>
-                  )
-                }
-                // Mã vật tư — CHỌN TỪ danh mục vật tư đã nạp, tự điền ĐVT/Tk Nợ/Kho theo
-                if (c.nguon === 'ma_bravo') {
-                  return (
-                    <td key={c.nguon} className={row.sua_tay ? 'sua-tay' : ''}>
-                      <ComboDanhMuc loai="vattu" value={val} placeholder="Chọn vật tư…"
-                        onChon={g => onSua(row.id, { ma_bravo: g.ma, dvt: g.dvt, dk_no: g.tk, dk_kho: g.kho })} />
-                    </td>
-                  )
-                }
-                // Mã giao dịch — danh sách cố định Bravo
-                if (c.nguon === 'ma_gd') {
-                  return (
-                    <td key={c.nguon}>
-                      <Sel value={val || ''} onChange={v => onSua(row.id, { ma_gd: v })} options={MA_GD_OPTS} />
-                    </td>
-                  )
-                }
-                return (
-                  <td key={c.nguon} className={row.sua_tay ? 'sua-tay' : ''}>
-                    <input key={c.nguon + '-' + val} className="tbl-inp" style={{ textAlign: soCot ? 'right' : 'left', fontFamily: soCot ? 'var(--mono)' : 'inherit' }}
-                      defaultValue={val ?? ''}
-                      onBlur={e => { const nv = e.target.value; if (nv !== String(val ?? '')) onSua(row.id, { [c.nguon]: nv }) }} />
-                  </td>
-                )
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+function OBangTemplate({ cols, rows, onSua, loiCuaDong, loiTheoTruong }) {
+  const [q, setQ] = useState('')
+  const [sort, setSort] = useState(null)   // {k, d}
+
+  const qkd = boDauTim(q)
+  let hien = qkd ? rows.filter(r => cols.some(c => boDauTim(String(r[c.nguon] ?? '')).includes(qkd))) : rows
+  if (sort) {
+    const { k, d } = sort
+    const soCot = SO_FIELDS.has(k)
+    hien = [...hien].sort((a, b) => soCot
+      ? d * ((Number(a[k]) || 0) - (Number(b[k]) || 0))
+      : d * String(a[k] ?? '').localeCompare(String(b[k] ?? ''), 'vi'))
+  }
+  function doiSort(k) {
+    setSort(s => (s && s.k === k) ? (s.d === 1 ? { k, d: -1 } : null) : { k, d: 1 })
+  }
+
+  return (
+    <div>
+      <input className="inp" style={{ marginBottom: 8, maxWidth: 320 }} placeholder="Tìm nhanh trong bảng…"
+        value={q} onChange={e => setQ(e.target.value)} />
+      <div className="tbl-wrap tbl-wrap-template">
+        <table className="tbl tbl-template">
+          <thead>
+            <tr className="hd-ky-thuat">{cols.map((c, i) => <th key={c.ten_ky_thuat} className={i === 0 ? 'sticky-col' : ''}>{c.ten_ky_thuat}</th>)}</tr>
+            <tr className="hd-viet">{cols.map((c, i) => (
+              <th key={c.ten_ky_thuat + 'v'} className={'sortable' + (i === 0 ? ' sticky-col' : '')} onClick={() => doiSort(c.nguon)}>
+                {c.ten_viet}{sort?.k === c.nguon ? (sort.d === 1 ? ' ▲' : ' ▼') : ''}
+              </th>
+            ))}</tr>
+          </thead>
+          <tbody>
+            {hien.map(row => {
+              const loi = loiCuaDong(row)
+              const trClass = loi.length ? 'dong-loi' : ''
+              return (
+                <tr key={row.id} className={trClass}>
+                  {cols.map((c, i) => {
+                    const val = row[c.nguon]
+                    const soCot = SO_FIELDS.has(c.nguon)
+                    const oLoi = loiTheoTruong[c.nguon] && loi.includes(loiTheoTruong[c.nguon])
+                    const cls = (i === 0 ? 'sticky-col ' : '') + (oLoi ? 'o-loi-dam ' : '') + (row.sua_tay ? 'sua-tay' : '')
+
+                    if (READONLY_FIELDS.has(c.nguon)) {
+                      return <td key={c.nguon} className={'o-readonly ' + cls}>{val}</td>
+                    }
+                    if (c.nguon === 'ma_doituong') {
+                      return (
+                        <td key={c.nguon} className={cls}>
+                          <ComboDanhMuc loai="doituong" value={val} placeholder="Chọn đối tượng…"
+                            onChon={g => onSua(row.id, { ma_doituong: g.ma, dia_chi: g.dia_chi })} />
+                        </td>
+                      )
+                    }
+                    if (c.nguon === 'ma_bravo') {
+                      return (
+                        <td key={c.nguon} className={cls}>
+                          <ComboDanhMuc loai="vattu" value={val} placeholder="Chọn vật tư…"
+                            onChon={g => onSua(row.id, { ma_bravo: g.ma, dvt: g.dvt, dk_no: g.tk, dk_kho: g.kho })} />
+                        </td>
+                      )
+                    }
+                    if (c.nguon === 'ma_gd') {
+                      return <td key={c.nguon} className={cls}><Sel value={val || ''} onChange={v => onSua(row.id, { ma_gd: v })} options={MA_GD_OPTS} /></td>
+                    }
+                    return (
+                      <td key={c.nguon} className={cls}>
+                        <input key={c.nguon + '-' + val} className="tbl-inp" style={{ textAlign: soCot ? 'right' : 'left', fontFamily: soCot ? 'var(--mono)' : 'inherit' }}
+                          defaultValue={val ?? ''}
+                          onBlur={e => { const nv = e.target.value; if (nv !== String(val ?? '')) onSua(row.id, { [c.nguon]: nv }) }} />
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }
@@ -340,8 +367,8 @@ function BangXemTruoc({ dong, ct, cauhinh, banId, onReload }) {
         <button className={'subtab-btn' + (tab === 'ct' ? ' on' : '')} onClick={() => setTab('ct')}>Chi tiết lưới ({ct.length})</button>
       </div>
       <div className="hint" style={{ marginBottom: 8 }}>Đủ {tab === 'dau' ? colsMe.length : colsCon.length} cột đúng như file sẽ xuất — kéo ngang để xem hết, bấm vào ô để sửa trực tiếp.</div>
-      {tab === 'dau' && <OBangTemplate cols={colsMe} rows={dong} onSua={suaDong} isLoiRow={r => (r.loi_gop || r.loi || []).length > 0} />}
-      {tab === 'ct' && <OBangTemplate cols={colsCon} rows={ct} onSua={suaCt} isLoiRow={r => (r.loi || []).length > 0} />}
+      {tab === 'dau' && <OBangTemplate cols={colsMe} rows={dong} onSua={suaDong} loiCuaDong={r => r.loi_gop || r.loi || []} loiTheoTruong={LOI_THEO_TRUONG_DAU} />}
+      {tab === 'ct' && <OBangTemplate cols={colsCon} rows={ct} onSua={suaCt} loiCuaDong={r => r.loi || []} loiTheoTruong={LOI_THEO_TRUONG_CT} />}
     </div>
   )
 }

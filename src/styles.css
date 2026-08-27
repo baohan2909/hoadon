@@ -382,3 +382,15 @@ td.sua-tay::after{content:"";position:absolute;top:3px;right:3px;width:5px;heigh
 .tbl-template tbody tr.dong-loi:hover{background:#FBE9EC !important}
 .tbl-template .tbl-inp{min-width:90px}
 .tbl-template .o-readonly{font-family:var(--mono);font-size:11px;color:var(--ink2);padding:6px 10px;background:#F5F4F0}
+
+/* ══════ Bảng Xem đầy đủ v0.84: sticky cột đầu, sort, tô đậm ô lỗi ══════ */
+.tbl-template th.sortable{cursor:pointer;user-select:none}
+.tbl-template th.sortable:hover{filter:brightness(1.12)}
+.tbl-template .sticky-col{position:sticky;left:0;z-index:1}
+.tbl-template thead tr.hd-ky-thuat .sticky-col{z-index:4;background:#14213A}
+.tbl-template thead tr.hd-viet .sticky-col{z-index:4;background:#EAF6F4}
+.tbl-template tbody .sticky-col{background:#fff;box-shadow:2px 0 4px rgba(20,33,58,.06)}
+.tbl-template tbody tr:nth-child(even) .sticky-col{background:#FAFAF8}
+.tbl-template tbody tr.dong-loi .sticky-col{background:#FDF1F3}
+/* Ô CHÍNH XÁC gây lỗi — đậm hơn nền dòng để biết ngay cần sửa ô nào */
+.tbl-template td.o-loi-dam{background:#F6C3CD !important}
