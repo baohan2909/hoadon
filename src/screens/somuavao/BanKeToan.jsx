@@ -393,6 +393,7 @@ function ChiTietBan({ banId, onDong }) {
         <div className="card" style={{ textAlign: 'center', padding: 34 }}>
           <div className="hint" style={{ marginBottom: 16, fontSize: 13 }}>Bàn đã tạo, chưa chạy máy phân loại. App sẽ tự đọc toàn bộ hóa đơn của kỳ, phân loại hàng hóa/chi phí, map định khoản + mã vật tư + mã đối tượng.</div>
           <button className="btn-ai" onClick={chay} disabled={dangChay}>{dangChay ? <Spin /> : 'Chạy máy phân loại'}</button>
+          {msg && <div className="hint" style={{ marginTop: 14, color: 'var(--magenta)' }}>{msg}</div>}
         </div>
       )}
 

@@ -13,7 +13,7 @@ import SoMuaVao from './screens/SoMuaVao.jsx'
 import TroLyAI from './screens/TroLyAI.jsx'
 import { data } from './lib/api'
 
-const APP_VERSION = 'v0.74'   // lớn +0.1 · nhỏ +0.01
+const APP_VERSION = 'v0.80'   // lớn +0.1 · nhỏ +0.01
 const SS_KEY = 'ns_hd_session'
 const expired = (exp) => exp && new Date(exp) < new Date()
 
